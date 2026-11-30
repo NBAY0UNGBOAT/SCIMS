@@ -73,3 +73,8 @@ test('validates new booking approvals against current records and the acting rol
   await assert.rejects(save(db, [change({ ...b, status: 'Confirmed', eventDate: a.eventDate })]), { status: 409, code: 'SCHEDULE_CONFLICT' });
   assert.equal(db.documents.get(b.id).eventDate, b.eventDate);
 });
+
+test('rejects record ids that are not the expected shape', async () => {
+  const hostile = { changes: [{ collection: 'bookings', id: "x');alert(1)//", version: null, record: { id: "x');alert(1)//", eventDate: '2026-08-12', status: 'Inquiry' } }], audit: [] };
+  await assert.rejects(() => prepareStateChanges(hostile, accessFor('Owner')), { status: 422 });
+});
