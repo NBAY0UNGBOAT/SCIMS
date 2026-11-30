@@ -36,52 +36,92 @@
   #login-screen{min-height:100vh; display:flex; align-items:center; justify-content:center;
     background: radial-gradient(circle at 20% 15%, rgba(194,69,47,0.18), transparent 45%),
       radial-gradient(circle at 82% 78%, rgba(217,154,43,0.14), transparent 50%),
-      linear-gradient(165deg, var(--espresso) 0%, #16240F 55%, var(--espresso-2) 100%); padding:24px;}
-  .ticket{width:100%; max-width:400px; background:var(--paper); border-radius:4px 4px 0 0;
-    box-shadow: 0 28px 60px rgba(10,6,3,0.4); position:relative; animation: rise .5s cubic-bezier(.2,.8,.2,1);}
-  @keyframes rise{ from{opacity:0; transform:translateY(16px);} to{opacity:1; transform:translateY(0);} }
-  .ticket-top{padding:30px 32px 20px; border-bottom:1.5px dashed var(--line);}
-  .ticket-num{font-family:'Space Mono',monospace; font-size:16px; color:var(--ink-muted); letter-spacing:.08em; text-transform:uppercase; display:flex; justify-content:space-between;}
-  .ticket-brand{display:flex; align-items:baseline; gap:10px; margin:14px 0 2px;}
-  .ticket-brand .mark{width:36px; height:36px; border-radius:50%; background:var(--paprika); color:var(--paper);
-    display:flex; align-items:center; justify-content:center; font-family:'Fraunces',serif; font-weight:700; font-size:22.5px;
-    flex-shrink:0; border:2px solid var(--espresso);}
-  .ticket-brand .word{font-size:33px; font-weight:700; letter-spacing:-.01em;}
-  .ticket-sub{font-size:16px; color:var(--ink-muted); letter-spacing:.06em; text-transform:uppercase; margin-left:46px;}
-  .ticket-body{padding:26px 32px 8px;}
-  .ticket-body h1{font-size:28.5px; font-weight:600; margin:0 0 18px;}
+      linear-gradient(165deg, var(--espresso) 0%, #16240F 55%, var(--espresso-2) 100%);
+    padding:clamp(16px,4vw,36px);}
+  .ticket{--login-motion:180ms ease-out; width:100%; max-width:460px; background:var(--paper); border-radius:12px;
+    box-shadow:0 28px 60px rgba(10,6,3,.4); animation:login-reveal 220ms ease-out both;}
+  @keyframes login-reveal{from{opacity:0; transform:translateY(4px);} to{opacity:1; transform:translateY(0);}}
+  .ticket-top{display:flex; align-items:center; gap:12px; padding:24px clamp(20px,6vw,34px);
+    border-bottom:1.5px dashed var(--line);}
+  .ticket-top .mark{width:42px; height:42px; display:grid; place-items:center; flex-shrink:0;
+    border-radius:50%; background:var(--paprika); color:var(--paper);
+    font-family:'Fraunces',serif; font-weight:700; font-size:21px;}
+  .ticket-brand .brand-word{font-size:30px; line-height:1; font-weight:700;}
+  .ticket-sub{margin-top:4px; font-size:14px; line-height:1.4; color:var(--espresso-3);}
+  .ticket-body{padding:26px clamp(20px,6vw,34px);}
+  .ticket-body h1{font-size:clamp(24px,6vw,30px); font-weight:600; line-height:1.2; margin:0 0 22px;}
   .field{margin-bottom:15px;}
   .field label{display:block; font-family:'Space Mono',monospace; font-size:16px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-muted); margin-bottom:6px;}
   .field input, .field select{width:100%; padding:12px 14px; border:none; border-bottom:1.5px solid var(--line); border-radius:0;
     font-size:21px; color:var(--ink); background:transparent; transition:border-color .15s;}
   .field input:focus, .field select:focus{outline:none; border-color:var(--paprika);}
+  .ticket .field{margin-bottom:16px;}
+  .ticket .field label{font-family:inherit; font-size:14px; font-weight:600; text-transform:none;
+    letter-spacing:normal; color:var(--ink); margin-bottom:7px;}
+  .ticket .field input{min-height:46px; padding:11px 12px; border:1px solid var(--line); border-radius:6px;
+    background:var(--cream); font-size:16px; line-height:1.35;
+    transition:border-color var(--login-motion), background-color var(--login-motion);}
+  .ticket .field input::placeholder{color:#58654d;}
+  .ticket .field input:focus{border-color:var(--espresso-3); background:var(--paper);
+    outline:2px solid var(--espresso-3); outline-offset:1px;}
   .password-field{position:relative;}
-  .password-field input{padding-right:82px;}
-  .password-toggle{position:absolute; right:0; bottom:8px; padding:5px 0 5px 12px; background:transparent; color:var(--espresso-2);
-    font-family:'Space Mono',monospace; font-size:14px; font-weight:700; letter-spacing:.04em; text-transform:uppercase;}
-  .password-toggle:hover{color:var(--paprika);}
-  .password-toggle:focus-visible{outline:2px solid var(--paprika); outline-offset:3px; border-radius:2px;}
-  .btn-primary{width:100%; padding:13px; border-radius:3px; background:var(--paprika); color:var(--paper);
-    font-weight:700; font-size:20px; letter-spacing:.03em; text-transform:uppercase; font-family:'Space Mono',monospace; transition:background .15s;}
-  .btn-primary:hover{background:var(--paprika-dark);}
-  .ticket-foot{padding:16px 32px 24px; text-align:center;}
-  .ticket-foot .perf{margin-bottom:16px;}
-  .ticket-foot span{font-size:16px; color:var(--ink-muted); font-family:'Space Mono',monospace;}
+  .ticket .password-field input{padding-right:80px;}
+  .password-toggle{position:absolute; right:3px; bottom:3px; min-height:40px; padding:0 12px; border-radius:4px;
+    background:transparent; color:var(--espresso-2); font-size:14px; font-weight:600;
+    transition:color var(--login-motion);}
+  .password-toggle:hover{color:var(--paprika-dark);}
+  .btn-primary{display:inline-flex; align-items:center; justify-content:center; gap:8px; width:100%; min-height:46px; padding:11px 14px; border-radius:6px; background:var(--paprika); color:var(--paper);
+    font-weight:700; font-size:16px; transition:background-color var(--login-motion), transform var(--login-motion);}
+  .btn-primary:enabled:hover{background:var(--paprika-dark);}
+  .btn-primary:enabled:active{transform:translateY(1px);}
+  .btn-primary:disabled{cursor:wait;}
+  .login-spinner{display:none; width:16px; height:16px; flex:none; border:2px solid rgba(254,255,249,.35);
+    border-top-color:currentColor; border-radius:50%; animation:login-spin 650ms linear infinite;}
+  .btn-primary:disabled .login-spinner{display:block;}
+  @keyframes login-spin{to{transform:rotate(1turn);}}
+  .ticket :is(button,summary):focus-visible{outline:2px solid var(--espresso-3); outline-offset:2px;}
   @media (prefers-reduced-motion:reduce){
     *,*::before,*::after{animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; scroll-behavior:auto!important;}
   }
 
-  .login-error{display:none; align-items:flex-start; gap:8px; background:rgba(156,52,35,0.06); border:1px solid var(--danger);
-    color:var(--danger); padding:10px 12px; border-radius:4px; font-size:18px; margin:0 0 16px; line-height:1.4;}
-  .sample-toggle{font-family:'Space Mono',monospace; font-size:16.5px; color:var(--ink-muted); text-decoration:underline;
-    cursor:pointer; margin:14px 0 0; display:inline-block;}
-  .sample-list{display:none; margin-top:10px;}
-  .sample-row{display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border:1px solid var(--line);
-    border-radius:4px; margin-bottom:6px; font-size:16.5px; cursor:pointer; font-family:'Space Mono',monospace; transition:all .15s;}
-  .sample-row:hover{border-color:var(--paprika); background:rgba(194,69,47,0.04);}
-  .sample-row .r{color:var(--ink-muted);}
+  .login-error{display:none; align-items:flex-start; gap:8px; background:rgba(156,52,35,.06); border:1px solid var(--danger);
+    color:var(--danger); padding:10px 12px; border-radius:6px; font-size:14px; margin:0 0 16px; line-height:1.4;
+    animation:login-reveal var(--login-motion) both;}
+  .sample-accounts{margin-top:20px; padding-top:6px; border-top:1px solid var(--line);}
+  .sample-accounts summary{display:flex; align-items:center; justify-content:space-between; gap:12px;
+    min-height:44px; border-radius:4px; padding:6px 2px; list-style:none; cursor:pointer;
+    color:var(--espresso-2); font-size:15px; font-weight:600;}
+  .sample-accounts summary::-webkit-details-marker{display:none;}
+  .sample-accounts summary::after{content:''; width:7px; height:7px; margin-right:4px;
+    border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg); transition:transform var(--login-motion);}
+  .sample-accounts[open] summary::after{transform:rotate(225deg);}
+  .sample-list{display:grid; gap:8px; margin-top:4px;}
+  .sample-accounts[open] .sample-list{animation:login-reveal var(--login-motion) both;}
+  @supports selector(details::details-content) and (interpolate-size:allow-keywords) and (transition-behavior:allow-discrete){
+    .sample-accounts{interpolate-size:allow-keywords;}
+    .sample-accounts::details-content{block-size:0; opacity:0; overflow:clip;
+      transition:block-size var(--login-motion), opacity var(--login-motion), content-visibility var(--login-motion) allow-discrete;}
+    .sample-accounts[open]::details-content{block-size:auto; opacity:1;}
+    .sample-accounts[open] .sample-list{animation:none;}
+  }
+  .sample-row{display:grid; gap:3px; width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:6px;
+    background:var(--paper); color:var(--ink); text-align:left; line-height:1.35; overflow-wrap:anywhere;
+    transition:border-color var(--login-motion), background-color var(--login-motion);}
+  .sample-row:is(:hover,:active){border-color:var(--espresso-3); background:var(--cream);}
+  .sample-row:focus-visible{outline-offset:-3px;}
+  @media (prefers-reduced-motion:reduce){
+    .btn-primary:enabled:active,.sample-accounts summary::after{transition:none!important;}
+    .btn-primary:enabled:active{transform:none;}
+    .login-spinner{animation:none;}
+  }
+  .sample-role{font-size:14px; font-weight:600;}
+  .sample-email{color:var(--espresso-3); font-size:14px;}
+  .sample-status{margin-left:6px; color:var(--danger); font-size:12px; font-weight:400;}
 
   #app-shell{display:none; min-height:100vh;} #app-shell.visible{display:flex;}
+  #app-shell.workspace-fade-in{animation:workspace-fade-in 220ms ease-out;}
+  @keyframes workspace-fade-in{from{opacity:.65;} to{opacity:1;}}
+  ::view-transition-old(root),::view-transition-new(root){animation-duration:220ms; animation-timing-function:ease-out;}
   .sidebar{width:290px; flex-shrink:0; background:var(--espresso); color:var(--cream); display:flex; flex-direction:column;
     padding:26px 16px; min-height:100vh; position:sticky; top:0; border-right:3px solid var(--paprika);}
   .sidebar .brand{display:flex; align-items:center; gap:10px; padding:2px 8px 20px; border-bottom:1px dashed rgba(241,247,232,0.2); margin-bottom:14px;}
@@ -247,30 +287,32 @@
 <!-- ================= LOGIN ================= -->
 <div id="login-screen">
   <div class="ticket">
-    <div class="ticket-top">
-      <div class="ticket-num"><span>ACCESS SLIP</span><span id="ticket-date">NO. 0417</span></div>
-      <div class="ticket-brand"><div class="mark">SC</div><div class="word">SCIMS</div></div>
-      <div class="ticket-sub">Spice Cuisine Integrated Mgmt. System</div>
-    </div>
+    <header class="ticket-top">
+      <span class="mark" aria-hidden="true">SC</span>
+      <div class="ticket-brand">
+        <div class="brand-word">SCIMS</div>
+        <div class="ticket-sub">Spice Cuisine Integrated Management System</div>
+      </div>
+    </header>
     <div class="ticket-body">
       <h1>Sign in to your workspace</h1>
-      <div class="login-error" id="login-error"><span>⚠</span><span class="msg"></span></div>
-      <div class="field">
-        <label>Email address</label>
-        <input id="login-email" type="email" placeholder="you@spicecuisine.com">
-      </div>
-      <div class="field password-field">
-        <label>Password</label>
-        <input id="login-pass" type="password" placeholder="Enter your password" autocomplete="current-password">
-        <button class="password-toggle" id="password-toggle" type="button" aria-label="Show password" aria-pressed="false" onclick="togglePassword()">Show</button>
-      </div>
-      <button class="btn-primary" onclick="doLogin()">Sign In →</button>
-      <div class="sample-toggle" onclick="toggleSamples()">Prototype note: your role is detected from your email — tap to see sample accounts ▾</div>
-      <div class="sample-list" id="sample-list"></div>
-    </div>
-    <div class="ticket-foot">
-      <div class="perf"></div>
-      <span>ROLE IS ASSIGNED BY YOUR ADMINISTRATOR IN USER ACCOUNTS</span>
+      <form id="login-form" novalidate>
+        <div class="login-error" id="login-error" role="alert"><span aria-hidden="true">&#9888;</span><span class="msg"></span></div>
+        <div class="field">
+          <label for="login-email">Email address</label>
+          <input id="login-email" name="email" type="email" autocomplete="username" placeholder="you@spicecuisine.com" required>
+        </div>
+        <div class="field password-field">
+          <label for="login-pass">Password</label>
+          <input id="login-pass" name="password" type="password" placeholder="Enter your password" autocomplete="current-password" required>
+          <button class="password-toggle" id="password-toggle" type="button" aria-label="Show password" aria-pressed="false" onclick="togglePassword()">Show</button>
+        </div>
+        <button class="btn-primary" type="submit"><span class="login-spinner" aria-hidden="true"></span><span class="sign-in-label">Sign in</span></button>
+      </form>
+      <details class="sample-accounts" id="sample-accounts">
+        <summary>Accounts</summary>
+        <div class="sample-list" id="sample-list"></div>
+      </details>
     </div>
   </div>
 </div>
@@ -291,7 +333,7 @@
 
   <main class="main">
     <div class="topbar">
-      <div><div class="crumb" id="crumb">Module 1 · User Management</div><h1 id="view-title">Dashboard</h1></div>
+      <div><div class="crumb" id="crumb">Module 1 · User Management</div><h1 id="view-title" tabindex="-1">Dashboard</h1></div>
       <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
         <button type="button" class="btn-ghost-sm" id="module-csv-button" style="display:none;" onclick="openCSVExport(this.dataset.report)">⬇ Export CSV</button>
         <span class="stamp r-1" id="topbar-role-badge" style="color:var(--paprika);">Owner</span>
@@ -746,25 +788,82 @@ function togglePassword(){
   toggle.setAttribute('aria-pressed', String(!visible));
 }
 
-// ---------------- LOGIN (email auto-detect) ----------------
-document.getElementById('ticket-date').textContent = 'NO. ' + (1000 + Math.floor(Math.random()*8999));
+// ---------------- LOGIN ----------------
+const sampleAccounts = document.getElementById('sample-accounts');
+const sampleList = document.getElementById('sample-list');
+for (const { email, role, status } of users) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'sample-row';
 
-function toggleSamples(){
-  const list = document.getElementById('sample-list');
-  if(list.style.display === 'block'){ list.style.display = 'none'; return; }
-  list.innerHTML = users.map(u=>`
-    <div class="sample-row" onclick="fillSample('${u.email}')">
-      <span>${u.email}</span><span class="r">${u.role}${u.status==='Deactivated'?' · deactivated':''}</span>
-    </div>`).join('');
-  list.style.display = 'block';
+  const roleLabel = document.createElement('span');
+  roleLabel.className = 'sample-role';
+  roleLabel.textContent = role;
+  if (status === 'Deactivated') {
+    const statusLabel = document.createElement('span');
+    statusLabel.className = 'sample-status';
+    statusLabel.textContent = 'Deactivated';
+    roleLabel.append(statusLabel);
+  }
+
+  const emailLabel = document.createElement('span');
+  emailLabel.className = 'sample-email';
+  emailLabel.textContent = email;
+  button.append(roleLabel, emailLabel);
+  button.addEventListener('click', () => {
+    document.getElementById('login-email').value = email;
+    sampleAccounts.open = false;
+    document.getElementById('login-pass').focus();
+  });
+  sampleList.append(button);
 }
-function fillSample(email){ document.getElementById('login-email').value = email; }
+const loginForm = document.getElementById('login-form');
+const loginEmail = document.getElementById('login-email');
+const loginPassword = document.getElementById('login-pass');
+const signInButton = loginForm.querySelector('button[type="submit"]');
+const signInLabel = signInButton.querySelector('.sign-in-label');
+const loginError = document.getElementById('login-error');
+
+loginForm.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' || event.isComposing ||
+      (event.target !== loginEmail && event.target !== loginPassword)) return;
+  event.preventDefault();
+  if (!event.repeat && !signInButton.disabled) loginForm.requestSubmit(signInButton);
+});
+
+loginForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (signInButton.disabled) return;
+  signInButton.disabled = true;
+  signInLabel.textContent = 'Signing in…';
+  try {
+    await doLogin();
+  } finally {
+    signInLabel.textContent = 'Sign in';
+    signInButton.disabled = false;
+  }
+});
+
+function showLoginError(message) {
+  loginError.querySelector('.msg').textContent = message;
+  loginError.style.display = 'flex';
+}
 
 async function doLogin(){
-  const email = document.getElementById('login-email').value.trim().toLowerCase();
-  const password = document.getElementById('login-pass').value;
-  const errBox = document.getElementById('login-error');
-  if(!email){ errBox.style.display='flex'; errBox.querySelector('.msg').textContent = "Please enter your email address."; return; }
+  const email = loginEmail.value.trim().toLowerCase();
+  const password = loginPassword.value;
+  if (!email || loginEmail.validity.typeMismatch) {
+    showLoginError('Please enter a valid email address.');
+    loginEmail.focus();
+    return;
+  }
+  if (!password) {
+    showLoginError('Please enter your password.');
+    loginPassword.focus();
+    return;
+  }
+  loginError.style.display = 'none';
+  const signInStarted = performance.now();
   try {
     const response = await fetch('/api/auth/login', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email,password})});
     const body = await response.json();
@@ -776,11 +875,26 @@ async function doLogin(){
     retrySave = false;
     apiReady = true; startSync();
   } catch(error) {
-    errBox.style.display='flex';
-    errBox.querySelector('.msg').textContent = error.message;
+    showLoginError(error.message);
     return;
   }
-  errBox.style.display='none';
+
+  const appShell = document.getElementById('app-shell');
+  const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const remainingSpinnerTime = 180 - (performance.now() - signInStarted);
+  if (animate && remainingSpinnerTime > 0) {
+    await new Promise((resolve) => setTimeout(resolve, remainingSpinnerTime));
+  }
+  if (animate && typeof document.startViewTransition === 'function') {
+    await document.startViewTransition(() => showWorkspace(email)).updateCallbackDone;
+  } else {
+    appShell.classList.toggle('workspace-fade-in', animate);
+    showWorkspace(email);
+  }
+  document.getElementById('view-title').focus({ preventScroll: true });
+}
+
+function showWorkspace(email) {
   document.getElementById('login-screen').style.display = 'none';
   document.getElementById('app-shell').classList.add('visible');
   document.getElementById('mini-name').textContent = currentUser.name;
@@ -808,10 +922,10 @@ async function doLogout(){
     console.error('Could not sign out on the server.', error);
   }
   signingOut = false;
-  document.getElementById('app-shell').classList.remove('visible');
+  document.getElementById('app-shell').classList.remove('visible', 'workspace-fade-in');
   document.getElementById('login-screen').style.display = 'flex';
   document.getElementById('login-error').style.display = 'none';
-  document.getElementById('sample-list').style.display = 'none';
+  sampleAccounts.open = false;
 }
 
 // ---------------- NAV ----------------
