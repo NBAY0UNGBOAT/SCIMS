@@ -600,7 +600,8 @@ let reloadAfterRejection = false, retrySave = false, signingOut = false;
 const RECORD_COLLECTIONS = ['users', 'customers', 'inquiries', 'quotations', 'bookings', 'staff', 'checklists'];
 
 function currentState(){ return {users, customers, inquiries, quotations, bookings, staff, checklistState, auditLog}; }
-function applyState({state, versions}){
+function applyState({state, versions, access}){
+  if(access) currentUser.access = access;
   ({users, customers, inquiries, quotations, bookings, staff, checklistState, auditLog} = state);
   syncedState = structuredClone(state);
   recordVersions = versions;
@@ -610,8 +611,9 @@ function applyState({state, versions}){
   nextBookingNum = Math.max(1005,...bookings.map(b=>Number(String(b.id).replace('BK-',''))))+1;
 }
 async function fetchState(){
-  const response = await fetch('/api/state');
+    const response = await fetch('/api/state');
   const body = await response.json();
+  if(response.status === 401) endSession(body.error?.message || 'Please sign in again.');
   if(!response.ok) throw new Error(body.error?.message || 'Could not load saved data.');
   return body;
 }
@@ -666,8 +668,9 @@ async function saveChanges(){
     method:'PUT',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({changes, audit}),
-  });
+   });
   const body = await response.json();
+  if(response.status === 401){ endSession(body.error?.message || 'Please sign in again.'); return; }
   if(!response.ok){
     if(response.status >= 500) throw new Error(body.error?.message || 'Save failed.');
     reloadAfterRejection = true;
@@ -721,16 +724,29 @@ function startSync(){
     try {
       const latest = await fetchState();
       if(!apiReady || signingOut || saveTimer || saving || baseline !== syncedState || document.querySelector('.modal-overlay.visible')) return;
-      if(JSON.stringify(latest.state) !== JSON.stringify(syncedState) || JSON.stringify(latest.versions) !== JSON.stringify(recordVersions)){
+      const roleChanged = JSON.stringify(latest.access) !== JSON.stringify(currentUser.access);
+      if(roleChanged || JSON.stringify(latest.state) !== JSON.stringify(syncedState) || JSON.stringify(latest.versions) !== JSON.stringify(recordVersions)){
         applyState(latest);
+        if(roleChanged) renderModuleNav();
         renderPane();
       }
     } catch {}
   }, 15000);
 }
 function stopSync(){ clearInterval(syncTimer); syncTimer = null; }
+// The server ended this session (account deactivated or removed): return to the login screen.
+function endSession(message){
+  if(signingOut || !apiReady) return;
+  apiReady = false; stopSync(); clearTimeout(saveTimer); saveTimer = null;
+  document.getElementById('app-shell').classList.remove('visible', 'workspace-fade-in');
+  document.getElementById('login-screen').style.display = 'flex';
+  showLoginError(message);
+}
 
 // ---------------- HELPERS ----------------
+// Escape user-entered text before it goes into HTML; jsArg() does the same for values passed to inline handlers.
+function esc(value){ return String(value ?? '').replace(/[&<>"'`]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','`':'&#96;'}[c])); }
+function jsArg(value){ return esc(JSON.stringify(String(value ?? ''))); }
 function initials(name){ return name.split(" ").map(w=>w[0]).slice(0,2).join("").toUpperCase(); }
 function colorFor(role){ return roleColors[role] || "#C2452F"; }
 function peso(n){ return "₱" + n.toLocaleString("en-PH"); }
@@ -932,14 +948,14 @@ async function doLogout(){
 // ---------------- NAV ----------------
 function renderModuleNav(){
   const nav = document.getElementById('module-nav');
-  const mod = modules.find(m=>m.n===activeModule);
+   const mod = modules.find(m=>m.n===activeModule);
   nav.innerHTML = modules.filter(m=>allowedTabs(m).length).map(m=>`
-    <button class="mod-item ${m.n===activeModule?'active':''}" onclick="selectModule(${m.n})">
-      <span class="num">${m.n}</span><span>${m.name}</span>
+    <button class="mod-item ${esc(m.n===activeModule?'active':'')}" onclick="selectModule(${esc(m.n)})">
+      <span class="num">${esc(m.n)}</span><span>${esc(m.name)}</span>
     </button>
     ${m.n===activeModule && allowedTabs(m).length>1 ? `
     <div class="subrail">
-      ${allowedTabs(m).map(t=>`<button class="sub-item ${activeTabByModule[m.n]===t.k?'active':''}" onclick="selectTab('${t.k}')">${t.l}</button>`).join('')}
+      ${allowedTabs(m).map(t=>`<button class="sub-item ${esc(activeTabByModule[m.n]===t.k?'active':'')}" onclick="selectTab(${jsArg(t.k)})">${esc(t.l)}</button>`).join('')}
     </div>` : ''}
   `).join('');
 }
@@ -961,9 +977,9 @@ function renderPane(){
   if(!canView(mod.n, activeTabByModule[mod.n])) activeTabByModule[mod.n] = okTabs[0].k;
   document.getElementById('crumb').textContent = `Module ${mod.n} · ${mod.name}`;
   const tabsRow = document.getElementById('tabs-row');
-  if(okTabs.length>1){
+    if(okTabs.length>1){
     tabsRow.style.display='flex';
-    tabsRow.innerHTML = okTabs.map(t=>`<button class="tab-btn ${activeTabByModule[mod.n]===t.k?'active':''}" onclick="selectTab('${t.k}')">${t.l.toUpperCase()}</button>`).join('');
+    tabsRow.innerHTML = okTabs.map(t=>`<button class="tab-btn ${esc(activeTabByModule[mod.n]===t.k?'active':'')}" onclick="selectTab(${jsArg(t.k)})">${esc(t.l.toUpperCase())}</button>`).join('');
   } else {
     tabsRow.style.display='none'; tabsRow.innerHTML='';
   }
@@ -987,22 +1003,22 @@ function renderPane(){
 
 // ================= MODULE 1: USER MANAGEMENT =================
 function pane_1_dashboard(){
-  document.getElementById('pane').innerHTML = `
+   document.getElementById('pane').innerHTML = `
     <div class="stat-grid">
-      <div class="stat-card"><div class="stat-label">Total Accounts</div><div class="stat-value">${users.length}</div><div class="stat-sub">Across ${new Set(users.map(u=>u.role)).size} roles</div></div>
-      <div class="stat-card"><div class="stat-label">Active Accounts</div><div class="stat-value">${users.filter(u=>u.status==='Active').length}</div><div class="stat-sub">Currently enabled</div></div>
-      <div class="stat-card"><div class="stat-label">Deactivated</div><div class="stat-value">${users.filter(u=>u.status==='Deactivated').length}</div><div class="stat-sub">Access revoked</div></div>
-      <div class="stat-card"><div class="stat-label">Audit Events Logged</div><div class="stat-value">${auditLog.length}</div><div class="stat-sub">Logins, edits, approvals</div></div>
+      <div class="stat-card"><div class="stat-label">Total Accounts</div><div class="stat-value">${esc(users.length)}</div><div class="stat-sub">Across ${esc(new Set(users.map(u=>u.role)).size)} roles</div></div>
+      <div class="stat-card"><div class="stat-label">Active Accounts</div><div class="stat-value">${esc(users.filter(u=>u.status==='Active').length)}</div><div class="stat-sub">Currently enabled</div></div>
+      <div class="stat-card"><div class="stat-label">Deactivated</div><div class="stat-value">${esc(users.filter(u=>u.status==='Deactivated').length)}</div><div class="stat-sub">Access revoked</div></div>
+      <div class="stat-card"><div class="stat-label">Audit Events Logged</div><div class="stat-value">${esc(auditLog.length)}</div><div class="stat-sub">Logins, edits, approvals</div></div>
     </div>
     <div class="panel"><div class="panel-head"><strong>Recent Activity</strong></div><div class="perf"></div>
       <div>${auditRows(auditLog.slice(0,4))}</div>
     </div>`;
 }
 function auditRows(list){
-   return list.map(a=>`
+     return list.map(a=>`
     <div class="audit-item"><div class="audit-dot" style="color:var(--paprika); background:var(--paprika);"></div>
-      <div class="audit-body"><div class="audit-top"><span class="audit-actor">${a.actor}</span><span class="audit-action">${a.action}</span><span class="audit-time">${fmtAuditTime(a.time)}</span></div>
-      <div class="audit-meta">${a.meta}</div></div></div>`).join('');
+      <div class="audit-body"><div class="audit-top"><span class="audit-actor">${esc(a.actor)}</span><span class="audit-action">${esc(a.action)}</span><span class="audit-time">${esc(fmtAuditTime(a.time))}</span></div>
+      <div class="audit-meta">${esc(a.meta)}</div></div></div>`).join('');
 }
 
 function pane_1_accounts(){
@@ -1025,16 +1041,16 @@ function renderUsersList(){
   const filtered = users.filter(u => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q) || u.role.toLowerCase().includes(q));
   document.getElementById('users-empty').style.display = filtered.length ? 'none':'block';
   tbody.innerHTML = filtered.map(u=>`
-    <tr><td><div class="user-cell"><div class="avatar" style="background:${colorFor(u.role)};">${initials(u.name)}</div>
-      <div><div class="u-name">${u.name}</div><div class="u-email">${u.email}</div></div></div></td>
-      <td><span class="stamp r-1" style="color:${colorFor(u.role)};">${u.role}</span></td>
-      <td style="color:var(--ink-muted);">${u.dept}</td>
-      <td><span class="stamp r-2" style="color:${u.status==='Active'?'var(--cardamom)':'var(--danger)'};">${u.status}</span></td>
-      <td class="mono" style="color:var(--ink-muted); font-size:15px;">${fmtAuditTime(u.last)}</td>
+    <tr><td><div class="user-cell"><div class="avatar" style="background:${esc(colorFor(u.role))};">${esc(initials(u.name))}</div>
+      <div><div class="u-name">${esc(u.name)}</div><div class="u-email">${esc(u.email)}</div></div></div></td>
+      <td><span class="stamp r-1" style="color:${esc(colorFor(u.role))};">${esc(u.role)}</span></td>
+      <td style="color:var(--ink-muted);">${esc(u.dept)}</td>
+      <td><span class="stamp r-2" style="color:${esc(u.status==='Active'?'var(--cardamom)':'var(--danger)')};">${esc(u.status)}</span></td>
+      <td class="mono" style="color:var(--ink-muted); font-size:15px;">${esc(fmtAuditTime(u.last))}</td>
       <td><div class="row-actions">
-        <button class="icon-btn" title="Edit role/email" onclick="openUserModal(${u.id})">✎</button>
-        <button class="icon-btn" title="Toggle status" onclick="toggleStatus(${u.id})">⇄</button>
-        <button class="icon-btn danger" title="Remove account" onclick="removeUser(${u.id})">✕</button>
+        <button class="icon-btn" title="Edit role/email" onclick="openUserModal(${esc(u.id)})">✎</button>
+        <button class="icon-btn" title="Toggle status" onclick="toggleStatus(${esc(u.id)})">⇄</button>
+        <button class="icon-btn danger" title="Remove account" onclick="removeUser(${esc(u.id)})">✕</button>
       </div></td></tr>`).join('');
 }
 function toggleStatus(id){
@@ -1095,11 +1111,11 @@ function submitUserModal(){
 
 function pane_1_roles(){
   document.getElementById('pane').innerHTML = `<div class="roles-grid">${
-    Object.keys(roleDescriptions).map(role=>{
+       Object.keys(roleDescriptions).map(role=>{
       const count = users.filter(u=>u.role===role).length;
-      return `<div class="role-card" style="border-top-color:${colorFor(role)};">
-        <div class="rc-head"><h3>${role}</h3><span class="stamp r-1" style="color:${colorFor(role)}; font-size:12.5px;">${count} USER${count!==1?'S':''}</span></div>
-        <p>${roleDescriptions[role]}</p><ul class="perm-list">${rolePerms[role].map(p=>`<li>${p}</li>`).join('')}</ul></div>`;
+      return `<div class="role-card" style="border-top-color:${esc(colorFor(role))};">
+        <div class="rc-head"><h3>${esc(role)}</h3><span class="stamp r-1" style="color:${esc(colorFor(role))}; font-size:12.5px;">${esc(count)} USER${esc(count!==1?'S':'')}</span></div>
+        <p>${esc(roleDescriptions[role])}</p><ul class="perm-list">${rolePerms[role].map(p=>`<li>${esc(p)}</li>`).join('')}</ul></div>`;
     }).join('')
   }</div>`;
 }
@@ -1126,13 +1142,13 @@ function pane_2_customers(){
 }
 function renderCustomersList(){
   const q = (document.getElementById('cust-search')?.value || '').toLowerCase();
-  const filtered = customers.filter(c=>c.name.toLowerCase().includes(q)||c.contact.toLowerCase().includes(q)||c.email.toLowerCase().includes(q));
+   const filtered = customers.filter(c=>c.name.toLowerCase().includes(q)||c.contact.toLowerCase().includes(q)||c.email.toLowerCase().includes(q));
   document.getElementById('customers-tbody').innerHTML = filtered.map(c=>`
-    <tr><td><div class="u-name">${c.name}</div><div class="u-email">${c.email}</div></td>
-    <td>${c.contact}<div class="u-email">${c.phone}</div></td>
-    <td><span class="stamp r-1" style="color:var(--indigo);">${c.source}</span></td>
-    <td class="mono" style="font-size:15px; color:var(--ink-muted);">${c.history.length} quotation${c.history.length!==1?'s':''}</td>
-    <td><div class="row-actions"><button class="icon-btn" title="View history" onclick="viewHistory(${c.id})">🕘</button></div></td></tr>`).join('');
+    <tr><td><div class="u-name">${esc(c.name)}</div><div class="u-email">${esc(c.email)}</div></td>
+    <td>${esc(c.contact)}<div class="u-email">${esc(c.phone)}</div></td>
+    <td><span class="stamp r-1" style="color:var(--indigo);">${esc(c.source)}</span></td>
+    <td class="mono" style="font-size:15px; color:var(--ink-muted);">${esc(c.history.length)} quotation${esc(c.history.length!==1?'s':'')}</td>
+    <td><div class="row-actions"><button class="icon-btn" title="View history" onclick="viewHistory(${esc(c.id)})">🕘</button></div></td></tr>`).join('');
 }
 function viewHistory(id){
   const c = customers.find(x=>x.id===id);
@@ -1169,12 +1185,12 @@ function pane_2_inquiries(){
 }
 function renderInquiriesList(){
   document.getElementById('inquiries-tbody').innerHTML = inquiries.map(i=>`
-    <tr><td class="u-name">${i.name}<div class="u-email">${i.eventType}</div></td>
-    <td style="color:var(--ink-muted); font-size:16.5px;">${i.channel}</td>
-    <td class="mono" style="font-size:16px;">${fmtDate(i.date)}</td>
-    <td>${i.guests}</td>
-    <td><span class="stamp r-2" style="color:${i.status==='Converted'?'var(--cardamom)':i.status==='Quoted'?'var(--turmeric)':'var(--ink-muted)'};">${i.status}</span></td>
-    <td>${i.status!=='Converted' ? `<button class="btn-tiny" onclick="convertInquiry(${i.id})">Convert to Quote</button>` : ''}</td></tr>`).join('');
+    <tr><td class="u-name">${esc(i.name)}<div class="u-email">${esc(i.eventType)}</div></td>
+    <td style="color:var(--ink-muted); font-size:16.5px;">${esc(i.channel)}</td>
+    <td class="mono" style="font-size:16px;">${esc(fmtDate(i.date))}</td>
+    <td>${esc(i.guests)}</td>
+    <td><span class="stamp r-2" style="color:${esc(i.status==='Converted'?'var(--cardamom)':i.status==='Quoted'?'var(--turmeric)':'var(--ink-muted)')};">${esc(i.status)}</span></td>
+    <td>${i.status!=='Converted' ? `<button class="btn-tiny" onclick="convertInquiry(${esc(i.id)})">Convert to Quote</button>` : ''}</td></tr>`).join('');
 }
 function convertInquiry(id){
   const i = inquiries.find(x=>x.id===id);
@@ -1205,19 +1221,19 @@ function renderQuotesList(){
     const validUntil = new Date(q.validUntil+"T00:00:00");
     const daysLeft = daysBetween(validUntil, TODAY);
     const expired = daysLeft < 0 && q.status !== "Accepted";
-    const displayStatus = expired ? "Expired" : q.status;
+        const displayStatus = expired ? "Expired" : q.status;
     const stColor = displayStatus==='Accepted' ? 'var(--cardamom)' : displayStatus==='Expired' ? 'var(--danger)' : displayStatus==='Sent' ? 'var(--turmeric)' : 'var(--ink-muted)';
-    return `<tr><td class="mono" style="font-weight:700;">${q.id}</td>
-      <td>${q.customer}</td>
-      <td class="mono" style="font-size:16px;">${fmtDate(q.eventDate)}</td>
-      <td><span class="stamp r-1" style="color:var(--indigo);">${q.package}</span></td>
-      <td class="mono" style="font-weight:700;">${peso(q.total)}</td>
-      <td><span class="stamp r-2" style="color:${stColor};">${displayStatus}</span></td>
-      <td class="mono" style="font-size:14.5px; color:var(--ink-muted);">${expired ? 'Expired' : daysLeft+'d left'}</td>
+    return `<tr><td class="mono" style="font-weight:700;">${esc(q.id)}</td>
+      <td>${esc(q.customer)}</td>
+      <td class="mono" style="font-size:16px;">${esc(fmtDate(q.eventDate))}</td>
+      <td><span class="stamp r-1" style="color:var(--indigo);">${esc(q.package)}</span></td>
+      <td class="mono" style="font-weight:700;">${esc(peso(q.total))}</td>
+      <td><span class="stamp r-2" style="color:${esc(stColor)};">${esc(displayStatus)}</span></td>
+      <td class="mono" style="font-size:14.5px; color:var(--ink-muted);">${esc(expired ? 'Expired' : daysLeft+'d left')}</td>
       <td><div class="row-actions">
-        ${q.status==='Draft' ? `<button class="btn-tiny" onclick="setQuoteStatus('${q.id}','Sent')">Send</button>` : ''}
-        ${q.status==='Sent' && !expired ? `<button class="btn-tiny" onclick="setQuoteStatus('${q.id}','Accepted')">Approve</button>` : ''}
-        ${q.status==='Accepted' ? `<button class="btn-tiny" onclick="createBookingFromQuote('${q.id}')">→ Booking</button>` : ''}
+        ${q.status==='Draft' ? `<button class="btn-tiny" onclick="setQuoteStatus(${jsArg(q.id)},'Sent')">Send</button>` : ''}
+        ${q.status==='Sent' && !expired ? `<button class="btn-tiny" onclick="setQuoteStatus(${jsArg(q.id)},'Accepted')">Approve</button>` : ''}
+        ${q.status==='Accepted' ? `<button class="btn-tiny" onclick="createBookingFromQuote(${jsArg(q.id)})">→ Booking</button>` : ''}
       </div></td></tr>`;
   }).join('');
 }
@@ -1249,9 +1265,9 @@ function updateQuotePreview(){
   const p = packages[pkg];
   const total = p.base + p.perHead*guests;
   document.getElementById('quote-price-preview').innerHTML = `
-    <div class="pv-row"><span>Base (${pkg})</span><span>${peso(p.base)}</span></div>
-    <div class="pv-row"><span>${guests} guests × ${peso(p.perHead)}</span><span>${peso(p.perHead*guests)}</span></div>
-    <div class="pv-total"><span>Total</span><span>${peso(total)}</span></div>`;
+    <div class="pv-row"><span>Base (${esc(pkg)})</span><span>${esc(peso(p.base))}</span></div>
+    <div class="pv-row"><span>${esc(guests)} guests × ${esc(peso(p.perHead))}</span><span>${esc(peso(p.perHead*guests))}</span></div>
+    <div class="pv-total"><span>Total</span><span>${esc(peso(total))}</span></div>`;
 }
 function submitQuote(){
   const customer = document.getElementById('nq-customer').value.trim();
@@ -1469,9 +1485,9 @@ function pane_5_calendar(){
       <div class="cal-grid" id="cal-dow-row"></div>
       <div class="cal-grid" id="cal-grid" style="margin-top:6px;"></div>
       <div class="day-detail" id="day-detail"></div>
-    </div>`;
+         </div>`;
   const dows = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
-  document.getElementById('cal-dow-row').innerHTML = dows.map(d=>`<div class="cal-dow">${d}</div>`).join('');
+  document.getElementById('cal-dow-row').innerHTML = dows.map(d=>`<div class="cal-dow">${esc(d)}</div>`).join('');
   buildCalendarGrid();
 }
 function buildCalendarGrid(){
@@ -1487,29 +1503,30 @@ function buildCalendarGrid(){
     const dayBookings = bookings.filter(b=>b.eventDate===iso && b.status!=='Cancelled');
     const isToday = day===TODAY.getDate() && month===TODAY.getMonth() && year===TODAY.getFullYear();
     const isSelected = selectedCalDay===iso;
-    cells += `<div class="cal-cell ${isToday?'today':''} ${isSelected?'selected':''}" onclick="selectCalDay('${iso}')">
-      <div class="cal-daynum">${day}</div>
+    cells += `<div class="cal-cell ${esc(isToday?'today':'')} ${esc(isSelected?'selected':'')}" onclick="selectCalDay(${jsArg(iso)})">
+      <div class="cal-daynum">${esc(day)}</div>
       ${conflicts.has(iso) ? '<div class="cal-conflict-flag">⚠</div>' : ''}
-      <div class="cal-dots">${dayBookings.map(b=>`<div class="cal-dot" style="background:${statusColor[b.status]};" title="${b.customer} — ${fmtTimeRange(b.eventTime, b.eventEndTime)} — ${b.status}"></div>`).join('')}</div>
+      <div class="cal-dots">${dayBookings.map(b=>`<div class="cal-dot" style="background:${esc(statusColor[b.status])};" title="${esc(b.customer)} — ${esc(fmtTimeRange(b.eventTime, b.eventEndTime))} — ${esc(b.status)}"></div>`).join('')}</div>
     </div>`;
   }
   document.getElementById('cal-grid').innerHTML = cells;
   if(selectedCalDay) renderDayDetail(selectedCalDay);
 }
 function selectCalDay(iso){ selectedCalDay = iso; buildCalendarGrid(); renderDayDetail(iso); }
+  
 function renderDayDetail(iso){
   const dayBookings = bookings.filter(b=>b.eventDate===iso && b.status!=='Cancelled').sort((a,b)=>toMinutes(a.eventTime)-toMinutes(b.eventTime));
   const conflictIds = conflictingBookingIds();
   const dayHasConflict = dayBookings.some(b=>conflictIds.has(b.id));
   const box = document.getElementById('day-detail');
-  if(!dayBookings.length){ box.innerHTML = `<p style="color:var(--ink-muted); font-size:17px;">No events scheduled on ${fmtDate(iso)}.</p>`; return; }
+  if(!dayBookings.length){ box.innerHTML = `<p style="color:var(--ink-muted); font-size:17px;">No events scheduled on ${esc(fmtDate(iso))}.</p>`; return; }
   box.innerHTML = `
-    ${dayHasConflict ? `<div class="conflict-banner">⚠ Time conflict — two or more events on ${fmtDate(iso)} overlap. Reschedule one before confirming.</div>` : ''}
-    <strong style="font-size:17px; font-family:'Space Mono',monospace; color:var(--ink-muted); text-transform:uppercase; letter-spacing:.04em;">Events on ${fmtDate(iso)}</strong>
+    ${dayHasConflict ? `<div class="conflict-banner">⚠ Time conflict — two or more events on ${esc(fmtDate(iso))} overlap. Reschedule one before confirming.</div>` : ''}
+    <strong style="font-size:17px; font-family:'Space Mono',monospace; color:var(--ink-muted); text-transform:uppercase; letter-spacing:.04em;">Events on ${esc(fmtDate(iso))}</strong>
     <div class="panel" style="margin-top:10px;">${dayBookings.map(b=>`
-      <div class="audit-item"><div class="audit-dot" style="color:${statusColor[b.status]}; background:${statusColor[b.status]};"></div>
-      <div class="audit-body"><div class="audit-top"><span class="audit-actor">${b.customer}</span><span class="audit-action">${fmtTimeRange(b.eventTime, b.eventEndTime)} · ${b.venue} · ${b.guests} guests</span>${conflictIds.has(b.id) ? '<span style="color:var(--danger); font-size:16px;">⚠ conflict</span>' : ''}</div>
-      <div class="audit-meta">${b.id} · ${b.status}</div></div></div>`).join('')}</div>`;
+      <div class="audit-item"><div class="audit-dot" style="color:${esc(statusColor[b.status])}; background:${esc(statusColor[b.status])};"></div>
+      <div class="audit-body"><div class="audit-top"><span class="audit-actor">${esc(b.customer)}</span><span class="audit-action">${esc(fmtTimeRange(b.eventTime, b.eventEndTime))} · ${esc(b.venue)} · ${esc(b.guests)} guests</span>${conflictIds.has(b.id) ? '<span style="color:var(--danger); font-size:16px;">⚠ conflict</span>' : ''}</div>
+      <div class="audit-meta">${esc(b.id)} · ${esc(b.status)}</div></div></div>`).join('')}</div>`;
 }
 
 // ================= MODULE 6: STAFF & CHECKLISTS =================
@@ -1525,13 +1542,13 @@ function pane_6_staff(){
 }
 function renderStaffList(){
   document.getElementById('staff-tbody').innerHTML = staff.map(s=>`
-    <tr><td class="u-name">${s.name}</td><td style="color:var(--ink-muted); font-size:16.5px;">${s.role}</td>
-    <td><span class="stamp r-1" style="color:var(--indigo);">${s.dept}</span></td>
-    <td><span class="stamp r-2" style="color:${s.availability==='Available'?'var(--cardamom)':s.availability==='Off'?'var(--danger)':'var(--turmeric)'};">${s.availability}</span></td>
-    <td class="mono" style="font-size:15px; color:var(--ink-muted);">${s.assignedTo||'—'}</td>
+    <tr><td class="u-name">${esc(s.name)}</td><td style="color:var(--ink-muted); font-size:16.5px;">${esc(s.role)}</td>
+    <td><span class="stamp r-1" style="color:var(--indigo);">${esc(s.dept)}</span></td>
+    <td><span class="stamp r-2" style="color:${esc(s.availability==='Available'?'var(--cardamom)':s.availability==='Off'?'var(--danger)':'var(--turmeric)')};">${esc(s.availability)}</span></td>
+    <td class="mono" style="font-size:15px; color:var(--ink-muted);">${esc(s.assignedTo||'—')}</td>
     <td><div class="row-actions">
-      ${s.availability==='Available' ? `<button class="btn-tiny" onclick="openAssignModal(${s.id})">Assign</button>` : ''}
-      ${s.availability==='Assigned' ? `<button class="btn-tiny" onclick="unassignStaff(${s.id})">Unassign</button>` : ''}
+      ${s.availability==='Available' ? `<button class="btn-tiny" onclick="openAssignModal(${esc(s.id)})">Assign</button>` : ''}
+      ${s.availability==='Assigned' ? `<button class="btn-tiny" onclick="unassignStaff(${esc(s.id)})">Unassign</button>` : ''}
     </div></td></tr>`).join('');
 }
 function openAssignModal(staffId){
@@ -1539,7 +1556,7 @@ function openAssignModal(staffId){
   const s = staff.find(x=>x.id===staffId);
   document.getElementById('assign-modal-sub').textContent = s.name.toUpperCase();
   const options = bookings.filter(b=>!['Completed','Cancelled','Archived'].includes(b.status));
-  document.getElementById('assign-booking').innerHTML = options.map(b=>`<option value="${b.id}">${b.id} — ${b.customer} (${fmtDate(b.eventDate)})</option>`).join('');
+  document.getElementById('assign-booking').innerHTML = options.map(b=>`<option value="${esc(b.id)}">${esc(b.id)} — ${esc(b.customer)} (${esc(fmtDate(b.eventDate))})</option>`).join('');
   document.getElementById('assign-modal').classList.add('visible');
 }
 function submitAssign(){
@@ -1567,7 +1584,7 @@ function pane_6_checklist(){
       <div class="panel-head">
         <strong>Event Preparation Checklist</strong>
         <select id="checklist-booking-select" onchange="renderChecklist(this.value)" style="border:1.5px solid var(--line); border-radius:4px; padding:8px 10px; font-size:16.5px;">
-          ${activeBookings.map(b=>`<option value="${b.id}">${b.id} — ${b.customer}</option>`).join('')}
+          ${activeBookings.map(b=>`<option value="${esc(b.id)}">${esc(b.id)} — ${esc(b.customer)}</option>`).join('')}
         </select>
       </div>
       <div class="perf"></div>
@@ -1585,9 +1602,9 @@ function renderChecklist(bookingId){
   document.getElementById('checklist-progress-bar').style.width = (done/checklistItems.length*100)+'%';
   document.getElementById('checklist-progress-label').textContent = `${done}/${checklistItems.length}`;
   document.getElementById('checklist-items').innerHTML = checklistItems.map((item,idx)=>`
-    <div class="checklist-row ${state[idx]?'done':''}">
-      <input type="checkbox" ${state[idx]?'checked':''} onchange="toggleChecklistItem('${bookingId}',${idx})">
-      <span>${item}</span>
+    <div class="checklist-row ${esc(state[idx]?'done':'')}">
+      <input type="checkbox" ${esc(state[idx]?'checked':'')} onchange="toggleChecklistItem(${jsArg(bookingId)},${esc(idx)})">
+      <span>${esc(item)}</span>
     </div>`).join('');
 }
 function toggleChecklistItem(bookingId, idx){
@@ -1613,17 +1630,17 @@ function pane_7_reports(){
 
   document.getElementById('pane').innerHTML = `
     <div class="stat-grid">
-      <div class="stat-card"><div class="stat-label">Confirmed Revenue</div><div class="stat-value" style="font-size:29px;">${peso(confirmedRevenue)}</div><div class="stat-sub">From confirmed, in-preparation & completed bookings</div></div>
-      <div class="stat-card"><div class="stat-label">Total Bookings</div><div class="stat-value">${bookings.length}</div><div class="stat-sub">All statuses</div></div>
-      <div class="stat-card"><div class="stat-label">Pending Quotations</div><div class="stat-value">${pendingQuotes}</div><div class="stat-sub">Draft or sent, awaiting approval</div></div>
-      <div class="stat-card"><div class="stat-label">Upcoming Events</div><div class="stat-value">${upcoming}</div><div class="stat-sub">From today onward</div></div>
+      <div class="stat-card"><div class="stat-label">Confirmed Revenue</div><div class="stat-value" style="font-size:29px;">${esc(peso(confirmedRevenue))}</div><div class="stat-sub">From confirmed, in-preparation & completed bookings</div></div>
+      <div class="stat-card"><div class="stat-label">Total Bookings</div><div class="stat-value">${esc(bookings.length)}</div><div class="stat-sub">All statuses</div></div>
+      <div class="stat-card"><div class="stat-label">Pending Quotations</div><div class="stat-value">${esc(pendingQuotes)}</div><div class="stat-sub">Draft or sent, awaiting approval</div></div>
+      <div class="stat-card"><div class="stat-label">Upcoming Events</div><div class="stat-value">${esc(upcoming)}</div><div class="stat-sub">From today onward</div></div>
     </div>
     <div class="panel" style="padding:20px 22px; margin-bottom:16px;">
       <strong style="font-family:'Fraunces',serif; font-size:20px; display:block; margin-bottom:14px;">Bookings by Status</strong>
       ${bookingStatuses.map(s=>`
-        <div class="barchart-row"><div class="barchart-label">${s}</div>
-        <div class="barchart-track"><div class="barchart-fill" style="width:${(statusCounts[s]/maxCount*100)}%; background:${statusColor[s]};"></div></div>
-        <div class="barchart-val">${statusCounts[s]}</div></div>`).join('')}
+        <div class="barchart-row"><div class="barchart-label">${esc(s)}</div>
+        <div class="barchart-track"><div class="barchart-fill" style="width:${esc((statusCounts[s]/maxCount*100))}%; background:${esc(statusColor[s])};"></div></div>
+        <div class="barchart-val">${esc(statusCounts[s])}</div></div>`).join('')}
     </div>
     <button class="btn-ghost-sm" onclick="openCSVExport('bookings', true)">↓ Export Report CSV</button>
   `;
@@ -1819,6 +1836,7 @@ async function submitCSVExport(event) {
 
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
+      if (response.status === 401) endSession(body.error?.message || 'Please sign in again.');
       throw new Error(body.error?.message || 'Could not generate CSV.');
     }
 
