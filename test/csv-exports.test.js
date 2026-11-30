@@ -112,6 +112,57 @@ test('booking export filters persisted rows, joins authorized data and writes re
   assert.doesNotMatch(audit.meta, /josé/);
 });
 
+test('the event pipeline follows a linked inquiry through each quotation stage and into booking', async () => {
+  const date = '2026-12-15';
+  const quote = { id: 'Q-2', inquiryId: 1, eventDate: date };
+  const booking = { id: 'BK-2', quoteRef: quote.id, eventDate: date, status: 'Reserved' };
+  const cases = [
+    ['Inquiry', 'New', null, []],
+    ['Inquiry', 'Converted', 'Draft', []],
+    ['Quotation Sent', 'Converted', 'Sent', []],
+    ['Pending Confirmation', 'Converted', 'Accepted', []],
+    ['Reserved', 'Converted', 'Accepted', [booking]],
+    ['Cancelled', 'Converted', 'Accepted', [{ ...booking, status: 'Cancelled' }]],
+  ];
+
+  for (const [stage, inquiryStatus, quoteStatus, bookings] of cases) {
+    const db = fakeDb({
+      inquiries: [{ id: 1, date, status: inquiryStatus, quoteRef: quoteStatus ? quote.id : undefined }],
+      quotations: quoteStatus ? [{ ...quote, status: quoteStatus }] : [],
+      bookings,
+    });
+    const { csv, count } = await createExport(db, owner, 'pipeline', {}, now);
+    assert.equal(count, 1);
+    assert.equal(csv, `\ufeff"Event Date","Stage","Total Events"\r\n"${date}","${stage}","1"\r\n`);
+  }
+});
+
+test('pipeline exports date and stage counts while respecting report access', async () => {
+  const date = '2026-12-15';
+  const db = fakeDb({
+    inquiries: [
+      { id: 1, date, status: 'Quoted', name: 'Legacy inquiry' },
+      { id: 2, date, status: 'New', quoteRef: 'Q-2' },
+      { id: 3, date, status: 'Cancelled' },
+      { id: 4, date: '2026-12-16', status: 'Quoted' },
+    ],
+    quotations: [
+      { id: 'Q-2', eventDate: date, status: 'Sent', customer: 'Private customer' },
+      { id: 'Q-3', eventDate: date, status: 'Declined' },
+      { id: 'Q-4', eventDate: date, status: 'Expired' },
+    ],
+    bookings: [{ id: 'BK-2', eventDate: date, status: 'Inquiry' }],
+  });
+  assert.equal(allowedReport('Kitchen Manager', 'pipeline'), null);
+  const operations = { id: 2, name: 'Operations', role: 'Operations Manager' };
+  const { csv, count } = await createExport(db, operations, 'pipeline', { from: date, to: date, status: 'Quotation Sent' }, now);
+  assert.equal(count, 1);
+  assert.equal(csv, `\ufeff"Event Date","Stage","Total Events"\r\n"${date}","Quotation Sent","2"\r\n`);
+  const all = await createExport(db, operations, 'pipeline', {}, now);
+  assert.match(all.csv, /"Inquiry","1"/);
+  assert.doesNotMatch(all.csv, /Private|Legacy|Declined|Expired|Cancelled/);
+});
+
 test('unauthorized requests and invalid filters never read report data or create audits', async () => {
   const db = fakeDb(data);
   await assert.rejects(createExport(db, { role: 'Sales Executive' }, 'users', {}), { status: 403 });

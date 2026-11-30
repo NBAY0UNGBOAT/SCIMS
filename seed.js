@@ -4,8 +4,9 @@ const bcrypt = require('bcryptjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { database, closeDatabase } = require('./lib/db');
+const { database, closeDatabase, withTransaction } = require('./lib/db');
 const { collectionDocuments } = require('./lib/collections');
+const { checkBookingCapacity, lockStateWrites } = require('./lib/state-changes');
 
 function readDemoState() {
   const html = fs.readFileSync(path.join(__dirname, 'SCIMS_Project_Prototype-4.html'), 'utf8');
@@ -18,8 +19,8 @@ function readDemoState() {
 
 async function seed() {
   const db = await database();
-  const exists = await db.collection('users').findOne({});
-  if (exists && process.argv[2] !== '--force') {
+  const force = process.argv[2] === '--force';
+  if (!force && await db.collection('users').findOne({})) {
     console.log('Seed skipped: users already exist. Use "node seed.js --force" to replace collection data.');
     return;
   }
@@ -30,11 +31,18 @@ async function seed() {
     passwordHash: await bcrypt.hash('demo1234', 12),
   })));
   const documents = collectionDocuments(state);
-  for (const [collectionName, entries] of Object.entries(documents)) {
-    if (process.argv[2] === '--force') await db.collection(collectionName).deleteMany({});
-    if (entries.length) await db.collection(collectionName).insertMany(entries);
-  }
-  console.log(`Seeded ${state.users.length} users and ${state.bookings.length} bookings.`);
+  const seeded = await withTransaction(async (db, session) => {
+    await lockStateWrites(db, session);
+    if (!force && await db.collection('users').findOne({}, { session })) return false;
+    const existing = force ? [] : await db.collection('bookings').find({}, { session }).toArray();
+    checkBookingCapacity(existing, [...existing, ...documents.bookings]);
+    for (const [collectionName, entries] of Object.entries(documents)) {
+      if (force) await db.collection(collectionName).deleteMany({}, { session });
+      if (entries.length) await db.collection(collectionName).insertMany(entries, { session });
+    }
+    return true;
+  });
+  console.log(seeded ? `Seeded ${state.users.length} users and ${state.bookings.length} bookings.` : 'Seed skipped: users already exist.');
 }
 
 seed().catch((error) => {
