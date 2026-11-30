@@ -48,10 +48,17 @@ async function currentState(role) {
   const admin = isAdmin(accessFor(role));
   const db = await database();
   const names = Object.keys(collectionKeys);
+  
   const entries = await Promise.all(names.map(async (name) => {
-    if (!admin && (name === 'users' || name === 'auditLogs')) return [name, []];
-    return [name, await db.collection(name).find().toArray()];
+  if (!admin && (name === 'users' || name === 'auditLogs')) return [name, []];
+
+  if (name === 'auditLogs') {
+    return [name, await db.collection(name).find().sort({ time: -1, _id: -1 }).toArray()];
+  }
+
+  return [name, await db.collection(name).find().toArray()];
   }));
+
   const documents = Object.fromEntries(entries);
   const versions = Object.fromEntries(mutableCollections.map((name) => [
     name, Object.fromEntries(documents[name].map((record) => [record[collectionKeys[name]], record._version ?? 0])),
