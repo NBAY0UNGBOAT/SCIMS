@@ -67,11 +67,11 @@ test('CSV escapes quotes, commas, newlines and nulls, protects formula text, inc
 
 test('report access follows existing tabs and limits joined data', () => {
   assert.equal(allowedReport('Sales Executive', 'audit'), null);
-  assert.equal(allowedReport('Purchasing Officer', 'bookings'), null);
+  assert.equal(allowedReport('Kitchen Manager', 'bookings'), null);
   assert.equal(allowedReport('Operations Manager', 'quotations'), null);
   assert.ok(!allowedReport('Operations Manager', 'bookings').columns.some((c) => c.key === 'quoteTotal'));
   assert.ok(allowedReport('Owner', 'bookings').columns.some((c) => c.key === 'quoteTotal'));
-  assert.deepEqual(listReports('Purchasing Officer').map((r) => r.type), ['schedule', 'checklists']);
+  assert.deepEqual(listReports('Kitchen Manager').map((r) => r.type), ['schedule', 'staff', 'checklists']);
   assert.equal(allowedReport('Owner', '__proto__'), null);
 });
 
@@ -141,7 +141,7 @@ test('no invented end times, and unauthorized quote collection is not fetched', 
 
 test('checklist export uses existing six tasks and omits cancelled events', async () => {
   const db = fakeDb(data);
-  const user = { id: 3, name: 'Purchasing', role: 'Purchasing Officer' };
+  const user = { id: 3, name: 'Kitchen', role: 'Kitchen Manager' };
   const result = await createExport(db, user, 'checklists', {
     status: 'In Progress', columns: ['Booking No', 'Tasks Completed', 'Progress (%)'],
   }, now);

@@ -357,7 +357,7 @@
       <div class="field"><label>Role</label>
         <select id="nu-role">
           <option>Owner</option><option>Sales Executive</option><option>Operations Manager</option><option>Kitchen Manager</option>
-          <option>Purchasing Officer</option><option>Accounting Staff</option><option>Administrative Staff</option>
+          <option>Accounting Staff</option><option>Administrative Staff</option>
         </select>
       </div>
     </div>
@@ -486,7 +486,7 @@ const modules = [
 // ---------------- ROLE DATA ----------------
 const roleColors = {
   "Owner":"#C2452F","General Manager":"#C2452F","Sales Executive":"#B37F1E",
-  "Operations Manager":"#2F6B57","Kitchen Manager":"#5A9642","Purchasing Officer":"#35607A",
+  "Operations Manager":"#2F6B57","Kitchen Manager":"#5A9642",
   "Accounting Staff":"#6B4A7A","Administrative Staff":"#6E7A2E"
 };
 const roleDescriptions = {
@@ -494,7 +494,6 @@ const roleDescriptions = {
   "Sales Executive":"Handles inquiries, prepares quotations, confirms bookings, manages customers.",
   "Operations Manager":"Coordinates event execution, manpower, logistics and schedules.",
   "Kitchen Manager":"Oversees food prep, kitchen scheduling and menu implementation.",
-  "Purchasing Officer":"Procures ingredients and supplies, coordinates with suppliers.",
   "Accounting Staff":"Handles invoicing and collections through the Q&E Accounting System."
 };
 const rolePerms = {
@@ -502,7 +501,6 @@ const rolePerms = {
   "Sales Executive":["Manage customers","Create quotations","View booking calendar"],
   "Operations Manager":["Manage event schedules","Assign staff","View preparation checklists"],
   "Kitchen Manager":["View event menus","Update production schedule","View notifications"],
-  "Purchasing Officer":["View procurement lists","Manage supplier records","Update stock reorders"],
   "Accounting Staff":["View booking references","Monitor payment status","Q&E integration access"]
 };
 
@@ -512,7 +510,6 @@ let users = [
   {id:2, name:"Andrea Reyes", email:"andrea.r@spicecuisine.com", role:"Sales Executive", dept:"Sales", status:"Active", last:"Today, 7:41 AM"},
   {id:3, name:"Marco Villanueva", email:"marco.v@spicecuisine.com", role:"Operations Manager", dept:"Operations", status:"Active", last:"Yesterday, 5:18 PM"},
   {id:4, name:"Liza Cortez", email:"liza.c@spicecuisine.com", role:"Kitchen Manager", dept:"Kitchen", status:"Active", last:"Yesterday, 3:02 PM"},
-  {id:5, name:"Ramon Tolentino", email:"ramon.t@spicecuisine.com", role:"Purchasing Officer", dept:"Purchasing", status:"Deactivated", last:"3 days ago"},
   {id:6, name:"Bea Fernandez", email:"bea.f@spicecuisine.com", role:"Accounting Staff", dept:"Accounting", status:"Active", last:"Today, 9:15 AM"},
   {id:7, name:"Carlo Dizon", email:"carlo.d@spicecuisine.com", role:"Sales Executive", dept:"Sales", status:"Active", last:"2 days ago"}
 ];
@@ -568,7 +565,6 @@ const statusColor = {
 let staff = [
   {id:1, name:"Marco Villanueva", role:"Operations Manager", dept:"Operations", availability:"Assigned", assignedTo:"BK-1001"},
   {id:2, name:"Liza Cortez", role:"Kitchen Manager", dept:"Kitchen", availability:"Assigned", assignedTo:"BK-1003"},
-  {id:3, name:"Ramon Tolentino", role:"Purchasing Officer", dept:"Purchasing", availability:"Off", assignedTo:null},
   {id:4, name:"Carlo Dizon", role:"Sales Executive", dept:"Sales", availability:"Available", assignedTo:null},
   {id:5, name:"Bea Fernandez", role:"Accounting Staff", dept:"Accounting", availability:"Available", assignedTo:null},
   {id:6, name:"Jomari Santos", role:"Service Crew", dept:"Operations", availability:"Available", assignedTo:null},
@@ -1440,7 +1436,6 @@ function submitBooking(){
 const roleRequirements = [
   {role:"Operations Manager", count:1},
   {role:"Kitchen Manager", count:1},
-  {role:"Purchasing Officer", count:1},
   {role:"Service Crew", perGuests:50, min:1},
 ];
 function requiredCountForBooking(req, guests){
