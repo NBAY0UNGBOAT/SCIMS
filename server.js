@@ -12,6 +12,7 @@ const { collectionKeys, stateFromCollections } = require('./lib/collections');
 const { createLoginRateLimiter } = require('./lib/login-rate-limit');
 const { sanitizeState } = require('./lib/state');
 const { accessFor, isAdmin } = require('./lib/access');
+const { createAuth } = require('./lib/auth');
 const { listReports, createExport, ExportError } = require('./lib/csv-exports');
 const { mutableCollections, StateChangeError, prepareStateChanges, saveStateChanges } = require('./lib/state-changes');
 
@@ -37,18 +38,11 @@ app.use(express.json({ limit: '2mb' }));
 app.get('/', (_request, response) => response.sendFile(path.join(__dirname, 'SCIMS_Project_Prototype-4.html')));
 app.use(express.static(__dirname));
 
-function cookieValue(request, name) {
-  return request.headers.cookie?.split(';').map((value) => value.trim()).find((value) => value.startsWith(`${name}=`))?.slice(name.length + 1);
-}
-
-function auth(request, response, next) {
-  try {
-    request.user = jwt.verify(cookieValue(request, COOKIE_NAME), process.env.JWT_SECRET);
-    next();
-  } catch {
-    response.status(401).json({ error: { code: 'UNAUTHENTICATED', message: 'Please sign in.' } });
-  }
-}
+const auth = createAuth({
+  secret: process.env.JWT_SECRET,
+  cookieName: COOKIE_NAME,
+  findUser: async (id) => (await database()).collection('users').findOne({ id }, { projection: { _id: 0, id: 1, name: 1, role: 1, status: 1 } }),
+});
 
 async function currentState(role) {
   const admin = isAdmin(accessFor(role));
@@ -93,23 +87,11 @@ app.post('/api/auth/logout', (_request, response) => {
   response.clearCookie(COOKIE_NAME).status(204).end();
 });
 
-// Check the current account so a deactivated user cannot export data.
-async function exportAccount(request, response, next) {
+// auth has already confirmed the account is active and loaded its current role.
+async function exportAccount(request, _response, next) {
   try {
-    const db = await database();
-
-    const user = await db.collection('users').findOne(
-      { id: request.user.id, status: 'Active' },
-      { projection: { _id: 0, id: 1, name: 1, role: 1 } }
-    );
-
-    if (!user) {
-      return response.status(403).json({ error: { code: 'FORBIDDEN', message: 'Your account cannot export records.' } });
-    }
-
-    request.exportDb = db;
-    request.exportUser = user;
-
+    request.exportDb = await database();
+    request.exportUser = request.user;
     next();
   } catch (error) { next(error); }
 }
@@ -147,9 +129,9 @@ app.get('/api/state', auth, async (request, response, next) => {
   try {
     const result = await currentState(request.user.role);
     if (isAdmin(accessFor(request.user.role)) && !result.state.users.length) {
-      return response.status(503).json({ error: { code: 'NOT_SEEDED', message: 'Run npm run migrate first.' } });
+            return response.status(503).json({ error: { code: 'NOT_SEEDED', message: 'Run npm run migrate first.' } });
     }
-    response.json(result);
+    response.json({ ...result, access: accessFor(request.user.role) });
   } catch (error) { next(error); }
 });
 
