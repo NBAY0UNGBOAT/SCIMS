@@ -494,14 +494,16 @@ const roleDescriptions = {
   "Sales Executive":"Handles inquiries, prepares quotations, confirms bookings, manages customers.",
   "Operations Manager":"Coordinates event execution, manpower, logistics and schedules.",
   "Kitchen Manager":"Oversees food prep, kitchen scheduling and menu implementation.",
-  "Accounting Staff":"Handles invoicing and collections through the Q&E Accounting System."
+  "Accounting Staff":"Handles invoicing and collections through the Q&E Accounting System.",
+  "Administrative Staff":"Full system access. Manages operations and user accounts."
 };
 const rolePerms = {
   "Owner":["View all modules","Approve bookings","Manage user accounts","View financial reports"],
   "Sales Executive":["Manage customers","Create quotations","View booking calendar"],
   "Operations Manager":["Manage event schedules","Assign staff","View preparation checklists"],
   "Kitchen Manager":["View event menus","Update production schedule","View notifications"],
-  "Accounting Staff":["View booking references","Monitor payment status","Q&E integration access"]
+  "Accounting Staff":["View booking references","Monitor payment status","Q&E integration access"],
+  "Administrative Staff":["View all modules","Approve bookings","Manage user accounts","View financial reports"]
 };
 
 // ---------------- MOCK DATA ----------------
@@ -1028,9 +1030,21 @@ function pane_1_accounts(){
   renderUsersList();
 }
 function renderUsersList(){
+  const roleOrder = {
+    "Owner": 1,
+    "Sales Executive": 2,
+    "Operations Manager": 3,
+    "Kitchen Manager": 4,
+    "Accounting Staff": 5,
+    "Administrative Staff": 6
+  };
+
   const q = (document.getElementById('user-search')?.value || '').toLowerCase();
   const tbody = document.getElementById('users-tbody');
   const filtered = users.filter(u => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q) || u.role.toLowerCase().includes(q));
+  
+  filtered.sort((a, b) => (roleOrder[a.role] ?? 99) - (roleOrder[b.role] ?? 99) || a.name.localeCompare(b.name));
+
   document.getElementById('users-empty').style.display = filtered.length ? 'none':'block';
   tbody.innerHTML = filtered.map(u=>`
     <tr><td><div class="user-cell"><div class="avatar" style="background:${esc(colorFor(u.role))};">${esc(initials(u.name))}</div>
@@ -1042,7 +1056,7 @@ function renderUsersList(){
       <td><div class="row-actions">
         <button class="icon-btn" title="Edit role/email" onclick="openUserModal(${esc(u.id)})">✎</button>
         <button class="icon-btn" title="Toggle status" onclick="toggleStatus(${esc(u.id)})">⇄</button>
-        <button class="icon-btn danger" title="Remove account" onclick="removeUser(${esc(u.id)})">✕</button>
+        <button class="icon-btn danger" style="${u.id === 1 ? 'display:none' : ''}" title="Remove account" onclick="removeUser(${esc(u.id)})">✕</button>
       </div></td></tr>`).join('');
 }
 function toggleStatus(id){
@@ -1053,7 +1067,10 @@ function toggleStatus(id){
   showToast(`${u.name} ${u.status === "Active" ? "reactivated" : "deactivated"}`);
 }
 function removeUser(id){
+  if(id === 1){ showToast("The original Owner account cannot be deleted.", true); return; }
+  
   const u = users.find(x=>x.id===id);
+  
   if(!confirm(`Remove ${u.name}'s account? This cannot be undone in a live system.`)) return;
   users = users.filter(x=>x.id!==id);
   logAudit(`removed account for ${u.name}`, `Role: ${u.role}`);
@@ -1364,7 +1381,7 @@ function setBookingStatus(id, status){
   const b = bookings.find(x=>x.id===id);
   const old = b.status;
   let blocked = '';
-  if(status==='Confirmed' && !currentUser.access?.approve) blocked = 'Only the Owner, General Manager or Operations Manager can confirm bookings.';
+  if(status==='Confirmed' && !currentUser.access?.approve) blocked = 'Your role does not have permission to confirm bookings.';
   else if(['Confirmed','Ongoing Preparation'].includes(status) || (INACTIVE_STATUSES.includes(old) && !INACTIVE_STATUSES.includes(status))){
     const clash = findTimeConflict(b.eventDate,b.eventTime,b.eventEndTime,b.id);
     if(clash) blocked = `${id} overlaps ${clash.id} (${clash.customer}, ${fmtTimeRange(clash.eventTime,clash.eventEndTime)}). Reschedule one before setting it to ${status}.`;
