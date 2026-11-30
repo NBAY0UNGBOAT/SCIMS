@@ -382,6 +382,29 @@
   </div>
 </div>
 
+<!-- ADD/EDIT INQUIRY MODAL -->
+<div class="modal-overlay" id="inquiry-modal">
+  <div class="modal" style="max-height:calc(100vh - 40px); overflow-y:auto;">
+    <div class="modal-top"><h2 id="inquiry-modal-title">Add inquiry</h2><p class="modal-sub">CUSTOMER EVENT REQUIREMENTS</p></div>
+    <div class="modal-body">
+      <div class="field"><label>Customer</label><select id="ni-customer"></select></div>
+      <div class="field"><label>Inquiry name</label><input id="ni-name" placeholder="e.g. Company Christmas Party" maxlength="120"></div>
+      <div class="field"><label>Channel</label>
+        <select id="ni-channel"><option>Facebook Messenger</option><option>Phone Call</option><option>Email</option><option>Viber</option><option>Walk-in</option><option>Other</option></select>
+      </div>
+      <div class="field"><label>Event type</label><input id="ni-type" placeholder="e.g. Corporate" maxlength="80"></div>
+      <div class="field"><label>Event date</label><input id="ni-date" type="date"></div>
+      <div class="field"><label>Estimated guests</label><input id="ni-guests" type="number" min="1" value="100"></div>
+      <div class="field"><label>Venue (optional)</label><input id="ni-venue" placeholder="e.g. Grand Hall, QC" maxlength="200"></div>
+      <div class="field"><label>Special requests (optional)</label><input id="ni-requests" maxlength="500"></div>
+      <div class="field" id="ni-status-field"><label>Status</label>
+        <select id="ni-status"><option>New</option><option>Cancelled</option></select>
+      </div>
+    </div>
+    <div class="modal-actions"><button class="btn-ghost-sm" onclick="closeModal('inquiry-modal')">Cancel</button><button class="btn-coral-sm" onclick="submitInquiry()">Save Inquiry</button></div>
+  </div>
+</div>
+
 <!-- QUOTATION MODAL -->
 <div class="modal-overlay" id="quote-modal">
   <div class="modal">
@@ -585,6 +608,9 @@ let currentUser = {name:"John Pamintuan", role:"Owner"};
 let activeModule = 1;
 let activeTabByModule = {1:'dashboard',2:'customers',3:'quotations',4:'bookings',5:'staff',6:'reports'};
 let editingUserId = null;
+// Stores the ID of the inquiry
+let editingInquiryId = null;
+let convertingInquiryId = null;
 let selectedCalDay = null;
 let calYear = 2026, calMonth = 7;
 let apiReady = false;
@@ -601,6 +627,8 @@ function applyState({state, versions, access}){
   recordVersions = versions;
   nextUserId = Math.max(0,...users.map(u=>u.id))+1;
   nextCustomerId = Math.max(0,...customers.map(c=>c.id))+1;
+  // Determines the next inquiry based on existing records
+  nextInquiryId = Math.max(0,...inquiries.map(i=>i.id))+1;
   nextQuoteNum = Math.max(2205,...quotations.map(q=>Number(String(q.id).replace('Q-',''))))+1;
   nextBookingNum = Math.max(1005,...bookings.map(b=>Number(String(b.id).replace('BK-',''))))+1;
 }
@@ -1182,34 +1210,258 @@ function submitCustomer(){
   showToast(`${name} added to customer records`);
 }
 
+// Displays the inquiries tab with search and add inquiry options
 function pane_2_inquiries(){
   document.getElementById('pane').innerHTML = `
     <div class="panel">
-      <div class="panel-head"><strong>Incoming Inquiries</strong></div>
+      <div class="panel-head">
+        <div class="search-box"><span>⌕</span><input id="inquiry-search" placeholder="Search inquiries..." oninput="renderInquiriesList()"></div>
+        <button class="btn-coral-sm" onclick="openInquiryModal()">+ Add Inquiry</button>
+      </div>
       <div class="perf"></div>
       <table><thead><tr><th>Inquiry</th><th>Channel</th><th>Event Date</th><th>Guests (est.)</th><th>Status</th><th></th></tr></thead>
       <tbody id="inquiries-tbody"></tbody></table>
+      <div id="inquiries-empty" class="empty-note" style="display:none;">No matching inquiries found.</div>
     </div>`;
   renderInquiriesList();
 }
+
+//Finds a record in the array using its ID
+function findRecordById(records, id){
+  for(let record of records){
+    if(record.id === id){
+      return record;
+    }
+  }
+
+  return null;
+}
+
+//Searches, sorts, and displays inquiry records
 function renderInquiriesList(){
-  document.getElementById('inquiries-tbody').innerHTML = inquiries.map(i=>`
-    <tr><td class="u-name">${esc(i.name)}<div class="u-email">${esc(i.eventType)}</div></td>
-    <td style="color:var(--ink-muted); font-size:16.5px;">${esc(i.channel)}</td>
-    <td class="mono" style="font-size:16px;">${esc(fmtDate(i.date))}</td>
-    <td>${esc(i.guests)}</td>
-    <td><span class="stamp r-2" style="color:${esc(i.status==='Converted'?'var(--cardamom)':i.status==='Quoted'?'var(--turmeric)':'var(--ink-muted)')};">${esc(i.status)}</span></td>
-    <td>${i.status!=='Converted' ? `<button class="btn-tiny" onclick="convertInquiry(${esc(i.id)})">Convert to Quote</button>` : ''}</td></tr>`).join('');
+  const q = document.getElementById('inquiry-search').value.toLowerCase();
+
+  let rows = "";
+
+  const sorted = inquiries.slice();
+
+  sorted.sort(function(a,b){
+    return b.id - a.id;
+  });
+
+  for(let i of sorted){
+
+    const c = findRecordById(customers, i.customerId);
+
+    let customer = i.customer || "Unlinked customer";
+
+    if(c){
+      customer = c.name;
+    }
+
+    if(!i.name.toLowerCase().includes(q) && !customer.toLowerCase().includes(q) && !i.eventType.toLowerCase().includes(q) && !i.channel.toLowerCase().includes(q) && !(i.quoteRef || '').toLowerCase().includes(q)){
+      continue;
+    }
+
+    let color = "var(--ink-muted)";
+
+    if(i.status === "Converted"){
+      color = "var(--cardamom)";
+    } else if(i.status === "Quoted"){
+      color = "var(--turmeric)";
+    } else if(i.status === "Cancelled"){
+      color = "var(--danger)";
+    }
+
+    let actions = "";
+
+    if(i.status === "New" || i.status === "Cancelled"){
+      actions += `<button class="icon-btn" title="Edit inquiry" onclick="openInquiryModal(${esc(i.id)})">✎</button>`;
+    }
+
+    if(i.status === "New"){
+      actions += `<button class="btn-tiny" onclick="convertInquiry(${esc(i.id)})">Convert to Quote</button>`;
+    }
+
+    if(i.quoteRef){
+      actions += `<span class="mono">${esc(i.quoteRef)}</span>`;
+    }
+
+    rows += `<tr><td class="u-name">${esc(i.name)}<div class="u-email">${esc(customer)} · ${esc(i.eventType)}</div></td>
+      <td style="color:var(--ink-muted); font-size:16.5px;">${esc(i.channel)}</td>
+      <td class="mono" style="font-size:16px;">${esc(fmtDate(i.date))}</td>
+      <td>${esc(i.guests)}</td>
+      <td><span class="stamp r-2" style="color:${esc(color)};">${esc(i.status)}</span></td>
+      <td><div class="row-actions">${actions}</div></td></tr>`;
+  }
+
+  document.getElementById('inquiries-tbody').innerHTML = rows;
+
+  if(rows === ""){
+    document.getElementById('inquiries-empty').style.display = 'block';
+  } else {
+    document.getElementById('inquiries-empty').style.display = 'none';
+  }
 }
-function convertInquiry(id){
-  const i = inquiries.find(x=>x.id===id);
-  const num = 'Q-'+(nextQuoteNum++);
-  quotations.unshift({id:num, customer:i.name, eventDate:i.date, guests:i.guests, package:"Gold", total:calcTotal("Gold",i.guests), status:"Draft", validUntil: addDays(TODAY,15)});
-  i.status = "Converted";
-  logAudit(`converted inquiry "${i.name}" to quotation ${num}`, `${i.channel} lead`);
+
+// Opens modal for adding or editing an inquiry
+function openInquiryModal(id){
+  const i = findRecordById(inquiries, id);
+
+  if(id !== undefined && (!i || (i.status !== "New" && i.status !== "Cancelled"))){
+    return;
+  }
+
+  if(customers.length === 0){
+    showToast("Add a customer first", true);
+    return;
+  }
+
+  editingInquiryId = null;
+
+  let options = '<option value="">Select customer</option>';
+
+  const sorted = customers.slice();
+
+  sorted.sort(function(a,b){
+    return a.name.localeCompare(b.name);
+  });
+
+  for(let c of sorted){
+    options += `<option value="${esc(c.id)}">${esc(c.name)}</option>`;
+  }
+
+  document.getElementById('ni-customer').innerHTML = options;
+
+  if(i){
+    editingInquiryId = i.id;
+    document.getElementById('inquiry-modal-title').textContent = "Edit inquiry";
+    document.getElementById('ni-customer').value = i.customerId || '';
+    document.getElementById('ni-name').value = i.name;
+    document.getElementById('ni-channel').value = i.channel;
+    document.getElementById('ni-type').value = i.eventType;
+    document.getElementById('ni-date').value = i.date;
+    document.getElementById('ni-guests').value = i.guests;
+    document.getElementById('ni-venue').value = i.venue || '';
+    document.getElementById('ni-requests').value = i.specialRequests || '';
+    document.getElementById('ni-status').value = i.status;
+    document.getElementById('ni-status-field').style.display = 'block';
+  } else {
+    document.getElementById('inquiry-modal-title').textContent = "Add inquiry";
+    document.getElementById('ni-customer').value = '';
+    document.getElementById('ni-name').value = '';
+    document.getElementById('ni-channel').value = 'Facebook Messenger';
+    document.getElementById('ni-type').value = '';
+    document.getElementById('ni-date').value = '';
+    document.getElementById('ni-guests').value = 100;
+    document.getElementById('ni-venue').value = '';
+    document.getElementById('ni-requests').value = '';
+    document.getElementById('ni-status').value = 'New';
+    document.getElementById('ni-status-field').style.display = 'none';
+  }
+
+  document.getElementById('inquiry-modal').classList.add('visible');
+}
+
+// Validates and saves new or existing inquiry records
+function submitInquiry(){
+  const customerId = Number(document.getElementById('ni-customer').value);
+  const customer = findRecordById(customers, customerId);
+  const name = document.getElementById('ni-name').value.trim();
+  const channel = document.getElementById('ni-channel').value;
+  const eventType = document.getElementById('ni-type').value.trim();
+  const date = document.getElementById('ni-date').value;
+  const guests = Number(document.getElementById('ni-guests').value);
+  const venue = document.getElementById('ni-venue').value.trim();
+  const specialRequests = document.getElementById('ni-requests').value.trim();
+  const status = document.getElementById('ni-status').value;
+
+  if(!customer || !name || !channel || !eventType || !date){
+    showToast("Please complete the inquiry details", true);
+    return;
+  }
+
+  if(!Number.isSafeInteger(guests) || guests < 1){
+    showToast("Please enter a valid guest count", true);
+    return;
+  }
+
+  if(editingInquiryId !== null){
+
+    const i = findRecordById(inquiries, editingInquiryId);
+
+    if(!i || (i.status !== "New" && i.status !== "Cancelled")){
+      return;
+    }
+
+    if(status !== "New" && status !== "Cancelled"){
+      return;
+    }
+
+    i.customerId = customerId;
+    i.customer = customer.name;
+    i.name = name;
+    i.channel = channel;
+    i.eventType = eventType;
+    i.date = date;
+    i.guests = guests;
+    i.venue = venue;
+    i.specialRequests = specialRequests;
+    i.status = status;
+
+    logAudit(`updated inquiry ${name}`, `${customer.name} · ${status}`);
+
+  } else {
+    const newInquiry = {
+      id: nextInquiryId,
+      customerId: customerId,
+      customer: customer.name,
+      name: name,
+      channel: channel,
+      eventType: eventType,
+      date: date,
+      guests: guests,
+      venue: venue,
+      specialRequests: specialRequests,
+      status: "New"
+    };
+
+    inquiries.unshift(newInquiry);
+    nextInquiryId++;
+
+    logAudit(`added inquiry ${name}`, customer.name);
+  }
+
+  // Close moddal, refresh the table, save
+  closeModal('inquiry-modal');
+  editingInquiryId = null;
   renderInquiriesList();
-  showToast(`${num} created from "${i.name}" — review it in Quotation Management`);
+  showToast(`${name} saved`);
 }
+
+//Checks if an inquuiry can be converted before opening the quotation modal
+function convertInquiry(id){
+  const i = findRecordById(inquiries, id);
+
+  if(!i){
+    return;
+  }
+
+  if(i.status !== "New" || i.quoteRef){
+    showToast("This inquiry cannot be converted", true);
+    return;
+  }
+
+  const customer = findRecordById(customers, i.customerId);
+
+  if(!customer){
+    showToast("Please select a customer for this inquiry first", true);
+    return;
+  }
+
+  openQuoteModal(id);
+}
+
 function addDays(date, n){ const d = new Date(date); d.setDate(d.getDate()+n); return d.toISOString().slice(0,10); }
 
 // ================= MODULE 3: QUOTATIONS =================
@@ -1262,12 +1514,45 @@ function createBookingFromQuote(id){
   const clash = findTimeConflict(q.eventDate,"12:00","16:00",num);
   showToast(clash ? `${num} created (default 12:00-4:00 PM) — ⚠ overlaps ${clash.id}; reschedule before confirming` : `${num} created — view it in Booking Management`);
 }
-function openQuoteModal(){
-  document.getElementById('nq-customer').value=''; document.getElementById('nq-date').value='';
-  document.getElementById('nq-guests').value=100; document.getElementById('nq-package').value='Gold';
+
+function openQuoteModal(id){
+  convertingInquiryId = null;
+
+  const i = findRecordById(inquiries, id);
+
+  if(id !== undefined){
+
+    if(!i || i.status !== "New" || i.quoteRef){
+      showToast("This inquiry cannot be converted", true);
+      return;
+    }
+    const customer = findRecordById(customers, i.customerId);
+    if(!customer){
+      showToast("Customer not found", true);
+      return;
+    }
+    convertingInquiryId = id;
+
+    document.getElementById('nq-customer').value = customer.name;
+    document.getElementById('nq-date').value = i.date;
+    document.getElementById('nq-guests').value = i.guests;
+    document.getElementById('nq-customer').readOnly = true;
+    document.getElementById('nq-date').readOnly = true;
+
+  } else {
+    document.getElementById('nq-customer').value = '';
+    document.getElementById('nq-date').value = '';
+    document.getElementById('nq-guests').value = 100;
+    document.getElementById('nq-customer').readOnly = false;
+    document.getElementById('nq-date').readOnly = false;
+  }
+
+  document.getElementById('nq-package').value = 'Gold';
+
   updateQuotePreview();
   document.getElementById('quote-modal').classList.add('visible');
 }
+
 function updateQuotePreview(){
   const guests = parseInt(document.getElementById('nq-guests').value)||0;
   const pkg = document.getElementById('nq-package').value;
@@ -1278,17 +1563,80 @@ function updateQuotePreview(){
     <div class="pv-row"><span>${esc(guests)} guests × ${esc(peso(p.perHead))}</span><span>${esc(peso(p.perHead*guests))}</span></div>
     <div class="pv-total"><span>Total</span><span>${esc(peso(total))}</span></div>`;
 }
+
+// Creates a draft quotation and updates related records if converted from an inquiry
 function submitQuote(){
   const customer = document.getElementById('nq-customer').value.trim();
   const eventDate = document.getElementById('nq-date').value;
-  const guests = parseInt(document.getElementById('nq-guests').value)||0;
+  const guests = Number(document.getElementById('nq-guests').value);
   const pkg = document.getElementById('nq-package').value;
-  if(!customer || !eventDate){ showToast("Please fill in customer and event date"); return; }
-  const num = 'Q-'+(nextQuoteNum++);
-  quotations.unshift({id:num, customer, eventDate, guests, package:pkg, total:calcTotal(pkg,guests), status:"Draft", validUntil: addDays(TODAY,15)});
-  logAudit(`created quotation ${num}`, `${customer} · ${pkg} · ${peso(calcTotal(pkg,guests))}`);
+
+  if(!customer || !eventDate || !Number.isSafeInteger(guests) ||
+     guests < 1 || !Object.hasOwn(packages, pkg)){
+    showToast("Please complete the quotation details", true);
+    return;
+  }
+
+  const num = 'Q-' + nextQuoteNum;
+
+  const quote = {
+    id: num,
+    customer: customer,
+    eventDate: eventDate,
+    guests: guests,
+    package: pkg,
+    total: calcTotal(pkg, guests),
+    status: "Draft",
+    validUntil: addDays(TODAY, 15)
+  };
+
+  if(convertingInquiryId !== null){
+
+    const i = findRecordById(inquiries, convertingInquiryId);
+
+    if(!i || i.status !== "New" || i.quoteRef){
+      showToast("This inquiry cannot be converted", true);
+      return;
+    }
+
+    const c = findRecordById(customers, i.customerId);
+
+    if(!c){
+      showToast("Customer not found", true);
+      return;
+    }
+
+    // Carry over customer and event information
+    quote.customer = c.name;
+    quote.customerId = c.id;
+    quote.inquiryId = i.id;
+    quote.eventDate = i.date;
+    quote.eventType = i.eventType;
+    quote.venue = i.venue || '';
+    quote.specialRequests = i.specialRequests || '';
+
+    i.status = "Converted";
+    i.quoteRef = num;
+
+    c.history.push(num);
+
+    logAudit(`converted inquiry ${i.name} to quotation ${num}`, c.name);
+
+  } else {
+    logAudit(`created quotation ${num}`, `${customer} · ${pkg} · ${peso(quote.total)}`);
+  }
+
+  quotations.unshift(quote);
+  nextQuoteNum++;
   closeModal('quote-modal');
-  renderQuotesList();
+
+  if(convertingInquiryId !== null){
+    renderInquiriesList();
+  } else {
+    renderQuotesList();
+  }
+
+  convertingInquiryId = null;
   showToast(`${num} created`);
 }
 
@@ -1899,7 +2247,8 @@ const paneFns = {
 // ---------------- ROLE WRITE GUARDS ----------------
 const WRITE_GUARDS = {
   users:['toggleStatus','removeUser','openUserModal','submitUserModal'],
-  customers:['submitCustomer'], inquiries:['convertInquiry'],
+  customers:['submitCustomer'], 
+  inquiries:['openInquiryModal','submitInquiry','convertInquiry'],
   quotations:['setQuoteStatus','openQuoteModal','submitQuote'],
   bookings:['submitBooking','setBookingStatus','createBookingFromQuote','rescheduleBooking'],
   staff:['openAssignModal','submitAssign','unassignStaff','autoAssignStaff'], checklists:['toggleChecklistItem'],
