@@ -529,6 +529,17 @@
   </div>
 </div>
 
+<!-- ADD/EDIT CHECKLIST ITEM MODAL -->
+<div class="modal-overlay" id="checklist-modal">
+  <div class="modal">
+    <div class="modal-top"><h2 id="checklist-modal-title">Add checklist item</h2><p class="modal-sub">EVENT PREPARATION TASK</p></div>
+    <div class="modal-body">
+      <div class="field"><label for="checklist-item-name">Item name</label><input id="checklist-item-name" maxlength="120" placeholder="e.g. Confirm final guest count"></div>
+    </div>
+    <div class="modal-actions"><button class="btn-ghost-sm" onclick="closeModal('checklist-modal')">Cancel</button><button class="btn-coral-sm" onclick="submitChecklistModal()">Save Item</button></div>
+  </div>
+</div>
+
 <!-- CSV EXPORT MODAL -->
 <div class="modal-overlay" id="csv-export-modal">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="csv-export-title" style="max-width:590px; max-height:90vh; overflow:auto;">
@@ -659,6 +670,8 @@ let staff = [
 
 const checklistItems = ["Menu finalized","Procurement list generated","Staff assigned","Equipment prepared","Supplier deliveries confirmed","Client walkthrough completed"];
 let checklistState = {};
+let editingChecklistBookingId = null;
+let editingChecklistItemId = null;
 
 let currentUser = {name:"John Pamintuan", role:"Owner"};
 let activeModule = 1;
@@ -2061,6 +2074,7 @@ function unassignStaff(id){
 
 function pane_6_checklist(){
   const activeBookings = bookings.filter(b=>!['Cancelled','Archived'].includes(b.status));
+  const selected = document.getElementById('checklist-booking-select')?.value;
   document.getElementById('pane').innerHTML = `
     <div class="panel">
       <div class="panel-head">
@@ -2072,26 +2086,136 @@ function pane_6_checklist(){
       <div class="perf"></div>
       <div style="padding:16px 20px 4px; display:flex; align-items:center; gap:10px;">
         <div class="prog-wrap"><div class="prog-bar" id="checklist-progress-bar" style="width:0%;"></div></div>
-        <span class="mono" id="checklist-progress-label" style="font-size:14.5px; color:var(--ink-muted);">0/6</span>
+        <span class="mono" id="checklist-progress-label" style="font-size:14.5px; color:var(--ink-muted);">0/0</span>
       </div>
       <div id="checklist-items"></div>
+      ${activeBookings.length && can('checklists') ? `<div style="padding:14px 24px; text-align:right;"><button class="btn-coral-sm" onclick="openChecklistModal(document.getElementById('checklist-booking-select').value)">+ Add Item</button></div>` : ''}
     </div>`;
-  if(activeBookings.length) renderChecklist(activeBookings[0].id);
+  if(activeBookings.length){
+    const select = document.getElementById('checklist-booking-select');
+    if(activeBookings.some(b=>b.id===selected)) select.value = selected;
+    renderChecklist(select.value);
+  } else {
+    document.getElementById('checklist-items').textContent = 'No available bookings.';
+  }
 }
+
+function getChecklistItems(bookingId){
+  const items = checklistState[bookingId];
+  if(!items || typeof items[0] === 'boolean'){
+    return checklistItems.map((name,idx)=>({id:idx+1, name, completed:items?.[idx]===true}));
+  }
+  return items;
+}
+
 function renderChecklist(bookingId){
-  const state = checklistState[bookingId] || checklistItems.map(()=>false);
-  const done = state.filter(Boolean).length;
-  document.getElementById('checklist-progress-bar').style.width = (done/checklistItems.length*100)+'%';
-  document.getElementById('checklist-progress-label').textContent = `${done}/${checklistItems.length}`;
-  document.getElementById('checklist-items').innerHTML = checklistItems.map((item,idx)=>`
-    <div class="checklist-row ${esc(state[idx]?'done':'')}">
-      <input type="checkbox" ${esc(state[idx]?'checked':'')} onchange="toggleChecklistItem(${jsArg(bookingId)},${esc(idx)})">
-      <span>${esc(item)}</span>
-    </div>`).join('');
+  const items = getChecklistItems(bookingId);
+  const done = items.filter(item=>item.completed).length;
+  const editable = can('checklists');
+  document.getElementById('checklist-progress-bar').style.width = (items.length ? done/items.length*100 : 0)+'%';
+  document.getElementById('checklist-progress-label').textContent = `${done}/${items.length}`;
+  document.getElementById('checklist-items').innerHTML = items.map((item,idx)=>`
+    <div class="checklist-row ${item.completed?'done':''}">
+      <input type="checkbox" aria-label="${esc(item.name)}" ${item.completed?'checked':''} ${editable?'':'disabled'} onchange="toggleChecklistItem(${jsArg(bookingId)},${esc(item.id)})">
+      <span style="flex:1; min-width:0; overflow-wrap:anywhere;">${esc(item.name)}</span>
+      ${editable ? `<div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+        <button class="btn-tiny" title="Move up" aria-label="Move up" ${idx===0?'disabled':''} onclick="moveChecklistItem(${jsArg(bookingId)},${esc(item.id)},-1)">↑</button>
+        <button class="btn-tiny" title="Move down" aria-label="Move down" ${idx===items.length-1?'disabled':''} onclick="moveChecklistItem(${jsArg(bookingId)},${esc(item.id)},1)">↓</button>
+        <button class="btn-tiny" onclick="openChecklistModal(${jsArg(bookingId)},${esc(item.id)})">Edit</button>
+        <button class="btn-tiny" onclick="removeChecklistItem(${jsArg(bookingId)},${esc(item.id)})">Remove</button>
+      </div>` : ''}
+    </div>`).join('') || '<div class="checklist-row">No preparation checklist items.</div>';
 }
-function toggleChecklistItem(bookingId, idx){
-  checklistState[bookingId] ||= checklistItems.map(()=>false);
-  checklistState[bookingId][idx] = !checklistState[bookingId][idx];
+
+function toggleChecklistItem(bookingId, id){
+  const items = getChecklistItems(bookingId);
+  const item = items.find(x=>x.id===id);
+  if(!item) return;
+  item.completed = !item.completed;
+  checklistState[bookingId] = items;
+  logAudit(item.completed?'completed checklist item':'marked checklist item pending', `${bookingId} — ${item.name}`);
+  renderChecklist(bookingId);
+  queueSave();
+}
+
+function openChecklistModal(bookingId, id){
+  if(!bookings.some(b=>b.id===bookingId && !['Cancelled','Archived'].includes(b.status))) return;
+  const items = getChecklistItems(bookingId);
+  const item = items.find(x=>x.id===id);
+  if(id!==undefined && !item) return;
+  if(!item && items.length>=50){
+    showToast('A checklist can contain at most 50 items.', true);
+    return;
+  }
+  editingChecklistBookingId = bookingId;
+  editingChecklistItemId = item ? item.id : null;
+  document.getElementById('checklist-modal-title').textContent = item ? 'Edit checklist item' : 'Add checklist item';
+  document.getElementById('checklist-item-name').value = item ? item.name : '';
+  document.getElementById('checklist-modal').classList.add('visible');
+}
+
+function submitChecklistModal(){
+  const bookingId = editingChecklistBookingId;
+  if(!bookings.some(b=>b.id===bookingId && !['Cancelled','Archived'].includes(b.status))) return;
+  const items = getChecklistItems(bookingId);
+  const name = document.getElementById('checklist-item-name').value.trim();
+
+  if(!name || name.length>120){
+    showToast('Enter an item name of 1 to 120 characters.', true);
+    return;
+  }
+
+  if(items.some(x=>x.id!==editingChecklistItemId && x.name.toLowerCase()===name.toLowerCase())){
+    showToast('This checklist item already exists.', true);
+    return;
+  }
+
+  if(editingChecklistItemId!==null){
+    const item = items.find(x=>x.id===editingChecklistItemId);
+    if(!item) return;
+    const oldName = item.name;
+    item.name = name;
+    logAudit('edited checklist item', `${bookingId} — ${oldName} → ${name}`);
+  } else {
+    if(items.length>=50){
+      showToast('A checklist can contain at most 50 items.', true);
+      return;
+    }
+    const id = Math.max(0,...items.map(x=>x.id))+1;
+    items.push({id, name, completed:false});
+    logAudit('added checklist item', `${bookingId} — ${name}`);
+  }
+
+  checklistState[bookingId] = items;
+  closeModal('checklist-modal');
+  renderChecklist(bookingId);
+  showToast(editingChecklistItemId!==null?'Checklist item updated':'Checklist item added');
+  editingChecklistBookingId = null;
+  editingChecklistItemId = null;
+}
+
+function removeChecklistItem(bookingId, id){
+  const items = getChecklistItems(bookingId);
+  const item = items.find(x=>x.id===id);
+  if(!item || !confirm(`Remove "${item.name}" from this preparation checklist?`)) return;
+  checklistState[bookingId] = items.filter(x=>x.id!==id);
+  logAudit('removed checklist item', `${bookingId} — ${item.name}`);
+  renderChecklist(bookingId);
+  showToast('Checklist item removed');
+}
+
+function moveChecklistItem(bookingId, id, direction){
+  const items = getChecklistItems(bookingId);
+  const idx = items.findIndex(x=>x.id===id);
+  const target = idx+direction;
+  if(idx<0 || ![-1,1].includes(direction) || target<0 || target>=items.length) return;
+
+  const item = items[idx];
+  items[idx] = items[target];
+  items[target] = item;
+
+  checklistState[bookingId] = items;
+  logAudit('reordered checklist item', `${bookingId} — ${item.name}: ${idx+1} → ${target+1}`);
   renderChecklist(bookingId);
   queueSave();
 }
@@ -2374,7 +2498,8 @@ const WRITE_GUARDS = {
   inquiries:['openInquiryModal','submitInquiry','convertInquiry'],
   quotations:['setQuoteStatus','openQuoteModal','submitQuote','openQuoteDateModal','saveQuoteDate'],
   bookings:['openBookingModal','submitBooking','setBookingStatus','createBookingFromQuote','rescheduleBooking','saveBookingSchedule'],
-  staff:['openAssignModal','submitAssign','unassignStaff','autoAssignStaff'], checklists:['toggleChecklistItem'],
+  staff:['openAssignModal','submitAssign','unassignStaff','autoAssignStaff'],
+  checklists:['toggleChecklistItem','openChecklistModal','submitChecklistModal','removeChecklistItem','moveChecklistItem'],
 };
 Object.entries(WRITE_GUARDS).forEach(([collection,names])=>names.forEach(name=>{
   const original = window[name]; if(typeof original!=='function') return;

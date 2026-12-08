@@ -196,7 +196,7 @@ test('checklist export uses existing six tasks and omits cancelled events', asyn
   const result = await createExport(db, user, 'checklists', {
     status: 'In Progress', columns: ['Booking No', 'Tasks Completed', 'Progress (%)'],
   }, now);
-  assert.equal(result.csv, '\ufeff"Booking No","Tasks Completed","Progress (%)"\r\n"BK-1","3","50"\r\n');
+  assert.equal(result.csv, '\ufeff"Booking No","Tasks Completed","Progress (%)"\r\n' + '"BK-1","3","50"\r\n'.repeat(6));
 });
 
 test('audit insert failure prevents a successful export response', async () => {
@@ -270,4 +270,40 @@ test('renamed columns appear in report options and CSV headers', async () => {
   }
   const booking = await createExport(fakeDb(data), owner, 'bookings', { columns: ['Quotation No.'] }, now);
   assert.match(booking.csv, /"Q-1"/);
+});
+
+test('custom checklist export preserves order and supports empty and untouched checklists', async () => {
+  const custom = [
+    { id: 3, name: 'Confirm guests', completed: false },
+    { id: 1, name: 'Menu finalized', completed: true },
+  ];
+  
+  const db = fakeDb({ ...data,
+    bookings: [...data.bookings,
+      { id: 'BK-3', eventDate: '2026-12-02', status: 'Confirmed' },
+      { id: 'BK-4', eventDate: '2026-12-03', status: 'Confirmed' },
+    ],
+    checklists: [
+      { bookingId: 'BK-1', items: custom },
+      { bookingId: 'BK-3', items: [] }
+    ],
+  });
+  
+  const result = await createExport(db, owner, 'checklists', {
+    columns: ['Booking No', 'Position', 'Checklist Item', 'Item Status', 'Total Tasks', 'Progress (%)'],
+  }, now);
+  
+  assert.equal(result.count, 9);
+  assert.match(result.csv, /"BK-1","1","Confirm guests","Pending","2","50"\r\n"BK-1","2","Menu finalized","Completed","2","50"/);
+  assert.match(result.csv, /"BK-3","","","","0","0"/);
+  assert.match(result.csv, /"BK-4","1","Menu finalized","Pending","6","0"/);
+  assert.doesNotMatch(result.csv, /BK-2/);
+  
+  const bookings = await createExport(db, owner, 'bookings', {
+    columns: ['Booking No', 'Preparation Progress (%)'],
+  }, now);
+  
+  assert.match(bookings.csv, /"BK-1","50"/);
+  assert.match(bookings.csv, /"BK-3","0"/);
+  assert.match(bookings.csv, /"BK-4","0"/);
 });
