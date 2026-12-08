@@ -2,23 +2,26 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { accessFor } = require('../lib/access');
 const { prepareStateChanges, saveStateChanges } = require('../lib/state-changes');
+const { DEFAULT_PACKAGES } = require('../lib/packages');
 
 const operations = accessFor('Operations Manager');
 const sales = accessFor('Sales Executive');
 const booking = (id, eventDate) => ({ id, eventDate, eventTime: '10:00', eventEndTime: '14:00', status: 'Reserved' });
 const change = (record, version = 0) => ({ collection: 'bookings', id: record.id, record, version });
 
-function database(bookings, quotations = []) {
+function database(bookings, quotations = [], packages = DEFAULT_PACKAGES) {
   const documents = new Map(bookings.map((record) => [record.id, { ...record, _id: record.id }]));
+  const prices = new Map(packages.map((record) => [record.id, { ...record, _id: record.id }]));
   const quotes = new Map(quotations.map((record) => [record.id, { ...record, _id: record.id }]));
   let version = 0;
   return {
     documents,
     quotes,
+    prices,
     collection(name) {
       if (name === 'stateWrites') return { findOneAndUpdate: async () => ({ version: ++version }) };
-      assert.ok(['bookings', 'quotations'].includes(name));
-      const rows = name === 'bookings' ? documents : quotes;
+      assert.ok(['bookings', 'quotations', 'packages'].includes(name));
+      const rows = name === 'bookings' ? documents : name === 'quotations' ? quotes : prices;
       return {
         find: () => ({ toArray: async () => [...rows.values()] }),
         findOne: async (query) => [...rows.values()].find(record => Object.entries(query).every(([key, value]) => record[key] === value)) ?? null,
@@ -28,6 +31,41 @@ function database(bookings, quotations = []) {
     },
   };
 }
+
+const owner = accessFor('Owner');
+const quote = (id, total, extra = {}) => ({ id, customer: 'Ana', eventDate: '2026-09-01', guests: 100, package: 'Gold', total, status: 'Draft', ...extra });
+const quoteChange = (record, version = null) => ({ collection: 'quotations', id: record.id, record, version });
+const priceChange = (record, version = 0) => ({ collection: 'packages', id: record.id, record, version });
+
+test('an owner can change a package price, and only the new price is accepted for new quotations', async () => {
+  const db = database([]);
+  await save(db, [priceChange({ id: 'Gold', base: 9000, perHead: 1250 })], owner);
+  assert.equal(db.prices.get('Gold').perHead, 1250);
+  await assert.rejects(save(db, [quoteChange(quote('Q-3001', 8000 + 1150 * 100))], sales), { status: 409, code: 'PRICE_MISMATCH' });
+  await save(db, [quoteChange(quote('Q-3002', 9000 + 1250 * 100))], sales);
+  assert.equal(db.quotes.get('Q-3002').total, 134000);
+});
+
+test('existing quotations keep their quoted total when prices change later', async () => {
+  const db = database([], [quote('Q-3003', 123000, { _version: 0 })]);
+  await save(db, [priceChange({ id: 'Gold', base: 9000, perHead: 1250 })], owner);
+  await save(db, [quoteChange(quote('Q-3003', 123000, { status: 'Sent' }), 0)], sales);
+  assert.equal(db.quotes.get('Q-3003').status, 'Sent');
+  assert.equal(db.quotes.get('Q-3003').total, 123000);
+});
+
+test('only roles that may edit packages can change prices, and packages cannot be added or removed', async () => {
+  await assert.rejects(prepareStateChanges({ changes: [priceChange({ id: 'Gold', base: 1, perHead: 1 })], audit: [] }, sales), { status: 403 });
+  const db = database([]);
+  await assert.rejects(save(db, [priceChange({ id: 'Diamond', base: 1, perHead: 1 }, null)], owner), { status: 403 });
+  await assert.rejects(save(db, [{ collection: 'packages', id: 'Gold', record: null, version: 0 }], owner), { status: 403 });
+});
+
+test('rejects invalid package prices', async () => {
+  for (const bad of [{ base: -1, perHead: 10 }, { base: 100.5, perHead: 10 }, { base: 100, perHead: 'free' }]) {
+    await assert.rejects(prepareStateChanges({ changes: [priceChange({ id: 'Gold', ...bad })], audit: [] }, owner), { status: 422 });
+  }
+});
 
 async function save(db, changes, access = operations) {
   const body = await prepareStateChanges({ changes, audit: [] }, access);
