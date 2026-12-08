@@ -14,7 +14,7 @@ function readDemoState() {
   const end = html.indexOf('// ---------------- HELPERS ----------------');
   if (start < 0 || end < 0) throw new Error('Could not find the prototype demo data');
   const source = html.slice(start, end);
-  return JSON.parse(vm.runInNewContext(`${source}\nJSON.stringify({ users, customers, inquiries, quotations, bookings, staff, checklistState, auditLog })`));
+  return JSON.parse(vm.runInNewContext(`${source}\nJSON.stringify({ users, customers, inquiries, quotations, packages: packageList, bookings, staff, checklistState, auditLog })`));
 }
 
 async function seed() {
