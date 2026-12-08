@@ -284,6 +284,13 @@
   .prog-bar{height:100%; background:var(--cardamom); transition:width .3s;}
   .checklist-row{display:flex; align-items:center; gap:12px; padding:14px 24px; font-size:20.5px;}
   .checklist-row + .checklist-row{border-top:1px dashed var(--line);}
+  .pager{display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:14px 20px; border-top:1px dashed var(--line);}
+  .pager-info{font-family:'Space Mono',monospace; font-size:15px; color:var(--ink-muted);}
+  .pager-controls{display:flex; gap:6px; flex-wrap:wrap;}
+  .pager-btn{background:transparent; border:1.5px solid var(--line); border-radius:4px; padding:5px 11px; font-size:16px; color:var(--ink); cursor:pointer; font-family:'Space Mono',monospace;}
+  .pager-btn:hover:not(:disabled){border-color:var(--paprika); color:var(--paprika);}
+  .pager-btn.active{background:var(--paprika); border-color:var(--paprika); color:#fff;}
+  .pager-btn:disabled{opacity:.4; cursor:default;}
   .checklist-row input[type=checkbox]{width:19px; height:19px; accent-color:var(--paprika);}
   .checklist-row.done span{text-decoration:line-through; color:var(--ink-muted);}
 
@@ -447,16 +454,26 @@
       <div class="field"><label>Event date</label><input id="nq-date" type="date"></div>
       <div class="field"><label>Guest count</label><input id="nq-guests" type="number" value="100" min="1" oninput="updateQuotePreview()"></div>
       <div class="field"><label>Package</label>
-        <select id="nq-package" onchange="updateQuotePreview()">
-          <option value="Silver">Silver — ₱5,000 base + ₱850/head</option>
-          <option value="Gold">Gold — ₱8,000 base + ₱1,150/head</option>
-          <option value="Platinum">Platinum — ₱12,000 base + ₱1,450/head</option>
-        </select>
+        <select id="nq-package" onchange="updateQuotePreview()"></select>
       </div>
       <div class="price-preview" id="quote-price-preview"></div>
     </div>
     <div class="modal-actions"><button class="btn-ghost-sm" onclick="closeModal('quote-modal')">Cancel</button><button class="btn-coral-sm" onclick="submitQuote()">Save Quotation</button></div>
   </div>
+</div>
+
+<!-- PACKAGE PRICE MODAL -->
+<div class="modal-overlay" id="package-modal">
+  <form class="modal" role="dialog" aria-modal="true" aria-labelledby="package-title" onsubmit="event.preventDefault(); savePackage()">
+    <div class="modal-top"><h2 id="package-title">Edit package prices</h2><p class="modal-sub" id="package-sub"></p></div>
+    <div class="modal-body">
+      <div class="field"><label for="pk-base">Base amount (₱)</label><input id="pk-base" type="number" min="0" max="10000000" step="1" required oninput="updatePackagePreview()"></div>
+      <div class="field"><label for="pk-perhead">Per-head rate (₱)</label><input id="pk-perhead" type="number" min="0" max="1000000" step="1" required oninput="updatePackagePreview()"></div>
+      <div class="price-preview" id="package-preview"></div>
+      <p style="font-size:15px; color:var(--ink-muted); margin:12px 0 0;">New prices apply to new quotations. Existing quotations keep the total they were quoted.</p>
+    </div>
+    <div class="modal-actions"><button type="button" class="btn-ghost-sm" onclick="closeModal('package-modal')">Cancel</button><button type="submit" class="btn-coral-sm">Save Prices</button></div>
+  </form>
 </div>
 
 <!-- QUOTATION DATE MODAL -->
@@ -585,7 +602,7 @@ const TODAY = new Date(2026,7,5); // fixed reference date for deterministic demo
 const modules = [
   {n:1, name:"User Management", tabs:[{k:'dashboard',l:'Dashboard'},{k:'accounts',l:'User Accounts'},{k:'roles',l:'Role Mgmt.'},{k:'audit',l:'Audit Logs'}]},
   {n:2, name:"Customer Records", tabs:[{k:'customers',l:'Customers'},{k:'inquiries',l:'Inquiries'}]},
-  {n:3, name:"Quotation Management", tabs:[{k:'quotations',l:'Quotations'}]},
+  {n:3, name:"Quotation Management", tabs:[{k:'quotations',l:'Quotations'},{k:'packages',l:'Packages'}]},
   {n:4, name:"Bookings & Scheduling", tabs:[{k:'bookings',l:'Bookings'},{k:'calendar',l:'Calendar'}]},
   {n:5, name:"Operations & Staff Mgmt.", tabs:[{k:'staff',l:'Staff'},{k:'checklist',l:'Checklists'}]},
   {n:6, name:"Reporting & Dashboard", tabs:[{k:'reports',l:'Reports'}]},
@@ -643,11 +660,14 @@ let inquiries = [
 ];
 let nextInquiryId = 4;
 
-const packages = {
-  Silver:{base:5000, perHead:850}, Gold:{base:8000, perHead:1150}, Platinum:{base:12000, perHead:1450}
-};
+// Package prices are stored in the database and can be edited by authorized roles. These are the starting prices.
+let packageList = [
+  {id:"Silver", base:5000, perHead:850}, {id:"Gold", base:8000, perHead:1150}, {id:"Platinum", base:12000, perHead:1450},
+];
+let packages = {};
+function syncPackageRates(){ packages = Object.fromEntries(packageList.map(p=>[p.id,{base:p.base, perHead:p.perHead}])); }
+syncPackageRates();
 function calcTotal(pkg, guests){ const p = packages[pkg]; return p.base + p.perHead*guests; }
-
 let quotations = [];
 let nextQuoteNum = 2206;
 
@@ -688,12 +708,13 @@ let apiReady = false;
 let saveTimer = null, saving = null, syncTimer = null;
 let syncedState, recordVersions, pendingAudit = [];
 let reloadAfterRejection = false, retrySave = false, signingOut = false;
-const RECORD_COLLECTIONS = ['users', 'customers', 'inquiries', 'quotations', 'bookings', 'staff', 'checklists'];
+const RECORD_COLLECTIONS = ['users', 'customers', 'inquiries', 'quotations', 'packages', 'bookings', 'staff', 'checklists'];
 
-function currentState(){ return {users, customers, inquiries, quotations, bookings, staff, checklistState, auditLog}; }
+function currentState(){ return {users, customers, inquiries, quotations, packages: packageList, bookings, staff, checklistState, auditLog}; }
 function applyState({state, versions, access}){
   if(access) currentUser.access = access;
-  ({users, customers, inquiries, quotations, bookings, staff, checklistState, auditLog} = state);
+  ({users, customers, inquiries, quotations, packages: packageList, bookings, staff, checklistState, auditLog} = state);
+  syncPackageRates();
   syncedState = structuredClone(state);
   recordVersions = versions;
   nextUserId = Math.max(0,...users.map(u=>u.id))+1;
@@ -1237,14 +1258,15 @@ function pane_1_audit(){
 // ================= MODULE 2: CRM =================
 function pane_2_customers(){
   document.getElementById('pane').innerHTML = `
-    <div class="panel">
+      <div class="panel">
       <div class="panel-head">
-        <div class="search-box"><span>⌕</span><input id="cust-search" placeholder="Search customers..." oninput="renderCustomersList()"></div>
+        <div class="search-box"><span>⌕</span><input id="cust-search" placeholder="Search customers..." oninput="customerPage=1; renderCustomersList()"></div>
         <button class="btn-coral-sm" onclick="document.getElementById('customer-modal').classList.add('visible')">+ Add Customer</button>
       </div>
       <div class="perf"></div>
       <table><thead><tr><th>Customer</th><th>Contact</th><th>Source</th><th>Past Records</th><th></th></tr></thead>
       <tbody id="customers-tbody"></tbody></table>
+      <div class="pager" id="customers-pager"></div>
     </div>`;
   renderCustomersList();
 }
@@ -1252,18 +1274,43 @@ function formatCustomerPhone(value){
   const phone = String(value ?? '');
   const compact = phone.replace(/[\s().-]/g, '');
   const mobile = compact.match(/^(?:0|(?:\+|00)?63)?(9\d{2})(\d{3})(\d{4})$/);
-  return mobile ? `0${mobile[1]}-${mobile[2]}-${mobile[3]}` : phone;
+   return mobile ? `0${mobile[1]}-${mobile[2]}-${mobile[3]}` : phone;
 }
+const CUSTOMER_PAGE_SIZE = 10;
+let customerPage = 1;
 function renderCustomersList(){
   const q = (document.getElementById('cust-search')?.value || '').toLowerCase();
-   const filtered = customers.filter(c=>c.name.toLowerCase().includes(q)||c.contact.toLowerCase().includes(q)||c.email.toLowerCase().includes(q));
-  document.getElementById('customers-tbody').innerHTML = filtered.map(c=>`
+  // Newest first: customer ids increase as customers are added.
+  const filtered = customers.filter(c=>c.name.toLowerCase().includes(q)||c.contact.toLowerCase().includes(q)||c.email.toLowerCase().includes(q))
+    .sort((a,b)=>b.id-a.id);
+  const pages = Math.max(1, Math.ceil(filtered.length / CUSTOMER_PAGE_SIZE));
+  customerPage = Math.min(Math.max(1, customerPage), pages);
+  const start = (customerPage - 1) * CUSTOMER_PAGE_SIZE;
+  const visible = filtered.slice(start, start + CUSTOMER_PAGE_SIZE);
+  document.getElementById('customers-tbody').innerHTML = visible.length ? visible.map(c=>`
     <tr><td><div class="u-name">${esc(c.name)}</div><div class="u-email">${esc(c.email)}</div></td>
     <td>${esc(c.contact)}<div class="u-email">${esc(formatCustomerPhone(c.phone))}</div></td>
     <td><span class="stamp r-1" style="color:var(--indigo);">${esc(c.source)}</span></td>
     <td class="mono" style="font-size:15px; color:var(--ink-muted);">${esc(c.history.length)} quotation${esc(c.history.length!==1?'s':'')}</td>
-    <td><div class="row-actions"><button class="icon-btn" title="View history" onclick="viewHistory(${esc(c.id)})">🕘</button></div></td></tr>`).join('');
+    <td><div class="row-actions"><button class="icon-btn" title="View history" onclick="viewHistory(${esc(c.id)})">🕘</button></div></td></tr>`).join('')
+    : '<tr><td colspan="5" class="empty-note">No customers found.</td></tr>';
+  renderCustomersPager(filtered.length, pages, start, visible.length);
 }
+function renderCustomersPager(total, pages, start, shown){
+  const pager = document.getElementById('customers-pager');
+  if(!pager) return;
+  if(!total){ pager.innerHTML = ''; return; }
+  let first = Math.max(1, customerPage - 2);
+  const last = Math.min(pages, first + 4);
+  first = Math.max(1, last - 4);
+  let numbers = '';
+  for(let n = first; n <= last; n++){
+    numbers += `<button class="pager-btn${n===customerPage?' active':''}" onclick="goToCustomerPage(${n})" aria-label="Page ${n}"${n===customerPage?' aria-current="page"':''}>${n}</button>`;
+  }
+  pager.innerHTML = `<span class="pager-info">Showing ${start+1}–${start+shown} of ${total} customer${total!==1?'s':''}</span>
+    <div class="pager-controls"><button class="pager-btn" onclick="goToCustomerPage(${customerPage-1})"${customerPage===1?' disabled':''}>‹ Prev</button>${numbers}<button class="pager-btn" onclick="goToCustomerPage(${customerPage+1})"${customerPage===pages?' disabled':''}>Next ›</button></div>`;
+}
+function goToCustomerPage(page){ customerPage = page; renderCustomersList(); }
 function viewHistory(id){
   const c = customers.find(x=>x.id===id);
   const refs = c.history.map(ref=>{
@@ -1283,6 +1330,7 @@ function submitCustomer(){
   logAudit(`added customer ${name}`, `Source: ${source}`);
   ['nc-name','nc-contact','nc-phone','nc-email'].forEach(id=>document.getElementById(id).value='');
   closeModal('customer-modal');
+  customerPage = 1;
   renderCustomersList();
   showToast(`${name} added to customer records`);
 }
@@ -1667,7 +1715,7 @@ function openQuoteModal(id){
     document.getElementById('nq-date').readOnly = false;
   }
 
-  document.getElementById('nq-package').value = 'Gold';
+  renderPackageOptions(packages.Gold ? 'Gold' : packageList[0]?.id);
 
   updateQuotePreview();
   document.getElementById('quote-modal').classList.add('visible');
@@ -1677,6 +1725,7 @@ function updateQuotePreview(){
   const guests = parseInt(document.getElementById('nq-guests').value)||0;
   const pkg = document.getElementById('nq-package').value;
   const p = packages[pkg];
+  if(!p){ document.getElementById('quote-price-preview').innerHTML = ''; return; }
   const total = p.base + p.perHead*guests;
   document.getElementById('quote-price-preview').innerHTML = `
     <div class="pv-row"><span>Base (${esc(pkg)})</span><span>${esc(peso(p.base))}</span></div>
@@ -2021,6 +2070,61 @@ function renderDayDetail(iso){
       <div class="audit-item"><div class="audit-dot" style="color:${esc(statusColor[b.status])}; background:${esc(statusColor[b.status])};"></div>
       <div class="audit-body"><div class="audit-top"><span class="audit-actor">${esc(b.customer)}</span><span class="audit-action">${esc(fmtTimeRange(b.eventTime, b.eventEndTime))} · ${esc(b.venue)} · ${esc(b.guests)} guests</span></div>
       <div class="audit-meta">${esc(b.id)} · ${esc(b.status)}</div></div></div>`).join('')}</div>`;
+}
+
+// ================= PACKAGES =================
+function renderPackageOptions(selected){
+  document.getElementById('nq-package').innerHTML = packageList.map(p=>`<option value="${esc(p.id)}">${esc(p.id)} — ${esc(peso(p.base))} base + ${esc(peso(p.perHead))}/head</option>`).join('');
+  if(selected && packages[selected]) document.getElementById('nq-package').value = selected;
+}
+function pane_3_packages(){
+  const editable = can('packages');
+  document.getElementById('pane').innerHTML = `
+    <div class="panel">
+      <div class="panel-head"><strong>Catering Packages</strong></div>
+      <div class="perf"></div>
+      <p style="margin:0; padding:14px 20px 0; font-size:15.5px; color:var(--ink-muted);">${esc(editable ? 'Update these prices when market costs change. New prices apply to new quotations; existing quotations keep the total they were quoted.' : 'Current package prices used for new quotations.')}</p>
+      <table><thead><tr><th>Package</th><th>Base amount</th><th>Per-head rate</th><th>Example (100 guests)</th>${editable ? '<th></th>' : ''}</tr></thead>
+      <tbody>${packageList.map(p=>`
+        <tr><td><span class="stamp r-1" style="color:var(--indigo);">${esc(p.id)}</span></td>
+        <td class="mono">${esc(peso(p.base))}</td><td class="mono">${esc(peso(p.perHead))}</td><td class="mono">${esc(peso(p.base + p.perHead*100))}</td>
+        ${editable ? `<td><div class="row-actions"><button class="icon-btn" title="Edit prices" onclick="openPackageModal(${jsArg(p.id)})">✎</button></div></td>` : ''}</tr>`).join('')}
+      </tbody></table>
+    </div>`;
+}
+let editingPackageId = null;
+function openPackageModal(id){
+  const p = packageList.find(x=>x.id===id);
+  if(!p) return;
+  editingPackageId = id;
+  document.getElementById('package-sub').textContent = p.id.toUpperCase();
+  document.getElementById('pk-base').value = p.base;
+  document.getElementById('pk-perhead').value = p.perHead;
+  updatePackagePreview();
+  document.getElementById('package-modal').classList.add('visible');
+}
+function updatePackagePreview(){
+  const base = Number(document.getElementById('pk-base').value), perHead = Number(document.getElementById('pk-perhead').value);
+  const valid = Number.isSafeInteger(base) && Number.isSafeInteger(perHead) && base >= 0 && perHead >= 0;
+  document.getElementById('package-preview').innerHTML = valid
+    ? `<div class="pv-total"><span>Example: 100 guests</span><span>${esc(peso(base + perHead*100))}</span></div>` : '';
+}
+function savePackage(){
+  const p = packageList.find(x=>x.id===editingPackageId);
+  if(!p) return;
+  const base = Number(document.getElementById('pk-base').value), perHead = Number(document.getElementById('pk-perhead').value);
+  if(!Number.isSafeInteger(base) || !Number.isSafeInteger(perHead) || base < 0 || perHead < 0 || base > 10000000 || perHead > 1000000){
+    showToast('Enter whole-peso prices (base up to ₱10,000,000, per-head up to ₱1,000,000)', true);
+    return;
+  }
+  if(base === p.base && perHead === p.perHead){ closeModal('package-modal'); return; }
+  const before = `${peso(p.base)} base · ${peso(p.perHead)}/head`;
+  p.base = base; p.perHead = perHead;
+  syncPackageRates();
+  logAudit(`updated ${p.id} package prices`, `${before} → ${peso(base)} base · ${peso(perHead)}/head`);
+  closeModal('package-modal');
+  pane_3_packages();
+  showToast(`${p.id} prices updated. New quotations will use them.`);
 }
 
 // ================= MODULE 6: STAFF & CHECKLISTS =================
@@ -2484,7 +2588,7 @@ async function submitCSVExport(event) {
 const paneFns = {
   '1-dashboard': pane_1_dashboard, '1-accounts': pane_1_accounts, '1-roles': pane_1_roles, '1-audit': pane_1_audit,
   '2-customers': pane_2_customers, '2-inquiries': pane_2_inquiries,
-  '3-quotations': pane_3_quotations,
+  '3-quotations': pane_3_quotations, '3-packages': pane_3_packages,
   '4-bookings': pane_4_bookings,
   '4-calendar': pane_5_calendar,
   '5-staff': pane_6_staff, '5-checklist': pane_6_checklist,
@@ -2500,6 +2604,7 @@ const WRITE_GUARDS = {
   bookings:['openBookingModal','submitBooking','setBookingStatus','createBookingFromQuote','rescheduleBooking','saveBookingSchedule'],
   staff:['openAssignModal','submitAssign','unassignStaff','autoAssignStaff'],
   checklists:['toggleChecklistItem','openChecklistModal','submitChecklistModal','removeChecklistItem','moveChecklistItem'],
+  packages:['openPackageModal','savePackage'],
 };
 Object.entries(WRITE_GUARDS).forEach(([collection,names])=>names.forEach(name=>{
   const original = window[name]; if(typeof original!=='function') return;
