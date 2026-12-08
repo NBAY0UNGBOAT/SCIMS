@@ -14,6 +14,7 @@ const { sanitizeState } = require('./lib/state');
 const { accessFor, isAdmin } = require('./lib/access');
 const { createAuth } = require('./lib/auth');
 const { listReports, createExport, ExportError } = require('./lib/csv-exports');
+const { ensureDefaultPackages } = require('./lib/packages');
 const { mutableCollections, StateChangeError, prepareStateChanges, saveStateChanges } = require('./lib/state-changes');
 
 if (!process.env.MONGODB_URI || !process.env.JWT_SECRET) throw new Error('MONGODB_URI and JWT_SECRET are required');
@@ -45,8 +46,9 @@ const auth = createAuth({
 });
 
 async function currentState(role) {
-  const admin = isAdmin(accessFor(role));
+    const admin = isAdmin(accessFor(role));
   const db = await database();
+  await ensureDefaultPackages(db);
   const names = Object.keys(collectionKeys);
   
   const entries = await Promise.all(names.map(async (name) => {
