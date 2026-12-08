@@ -17,3 +17,22 @@ test('validateState rejects an unknown top-level field', () => {
     /Invalid application state/
   );
 });
+
+test('checklist state supports legacy, customized and empty arrays', () => {
+  const state = {
+    users: [],
+    customers: [],
+    inquiries: [],
+    quotations: [],
+    bookings: [],
+    staff: [],
+    auditLog: [],
+    checklistState: {
+      'BK-1': [true, false, false, false, false, false],
+      'BK-2': [{ id: 2, name: 'Confirm guests', completed: true }],
+      'BK-3': [],
+    },
+  };
+  
+  assert.deepEqual(validateState(state), state);
+});

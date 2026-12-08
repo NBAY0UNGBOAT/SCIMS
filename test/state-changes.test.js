@@ -151,3 +151,50 @@ test('protects quotations that became booked and lets the linked booking be resc
   await save(db, [change({ ...reservation, eventDate: newDate }, version)]);
   assert.equal(db.documents.get(reservation.id).eventDate, newDate);
 });
+
+test('checklist changes validate custom items and existing write permissions', async () => {
+  const item = {
+    id: 1,
+    name: 'Confirm guests',
+    completed: false
+  };
+  
+  const body = items => ({
+    changes: [{
+      collection: 'checklists',
+      id: 'BK-1',
+      version: 0,
+      record: { bookingId: 'BK-1', items }
+    }],
+    audit: []
+  });
+  
+  for (const items of [[item], [], [true, false]]) {
+    const prepared = await prepareStateChanges(body(items), operations);
+    assert.deepEqual(prepared.changes[0].document.items, items);
+  }
+  
+  for (const items of [
+    [{ ...item, name: '   ' }],
+    [{ ...item, name: 'x'.repeat(121) }],
+    [item, { ...item, id: 2, name: 'CONFIRM GUESTS' }],
+    [item, { ...item, name: 'Other task' }],
+    [{ ...item, completed: 'true' }],
+    [true, item],
+    Array.from({ length: 51 }, (_, i) => ({
+      id: i + 1,
+      name: 'Task ' + i,
+      completed: false
+    })),
+  ]) {
+    await assert.rejects(prepareStateChanges(body(items), operations), {
+      status: 422,
+      code: 'VALIDATION_ERROR'
+    });
+  }
+  
+  await assert.rejects(prepareStateChanges(body([item]), sales), {
+    status: 403,
+    code: 'FORBIDDEN'
+  });
+});
