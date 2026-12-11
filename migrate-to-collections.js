@@ -28,6 +28,7 @@ async function migrate() {
     db.collection('users').createIndex({ email: 1 }, { unique: true }),
     db.collection('customers').createIndex({ id: 1 }, { unique: true }),
     db.collection('quotations').createIndex({ id: 1 }, { unique: true }),
+    db.collection('packages').createIndex({ id: 1 }, { unique: true }),
     db.collection('bookings').createIndex({ id: 1 }, { unique: true }),
     db.collection('bookings').createIndex({ eventDate: 1 }),
     db.collection('auditLogs').createIndex({ auditId: 1 }, { unique: true }),
